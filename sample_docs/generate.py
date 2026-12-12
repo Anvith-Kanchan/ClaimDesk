@@ -6,10 +6,10 @@ Arjun Sharma / Hyundai i20 / KA-01-AB-1234 / Bengaluru.
 Run from the project root:
     python sample_docs/generate.py
 
-Outputs (all PNG so they can be attached to a claim):
+Outputs:
     registration-certificate.png
     driving-licence.png
-    repair-estimate.png
+    repair-estimate.png   (plus repair-estimate.pdf for the upload path)
     damage-photo-1.png
     damage-photo-2.png
 """
@@ -424,6 +424,11 @@ def repair_estimate():
          13, "regular", FAINT, "ma")
 
     img.convert("RGB").save(OUT / "repair-estimate.png", optimize=True)
+    # The customer estimate uploader also accepts PDFs, so ship the same sheet
+    # as a PDF for testing that path.
+    img.convert("RGB").save(
+        OUT / "repair-estimate.pdf", "PDF", resolution=150.0, title="Repair estimate"
+    )
 
 
 # --------------------------------------------------------------------------

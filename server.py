@@ -68,6 +68,14 @@ PHOTO_TYPES = {
     "image/webp": ".webp",
 }
 
+# A written garage estimate can be a photo or a PDF. It is evidence only; the
+# engine does not price it until an adjuster verifies the itemised lines.
+ESTIMATE_MAX_BYTES = 8 * 1024 * 1024
+ESTIMATE_TYPES = {
+    "application/pdf": ".pdf",
+    **PHOTO_TYPES,
+}
+
 CLAIM_TYPE_LABELS = {
     "accident": "Accident",
     "glass": "Glass damage",
@@ -233,6 +241,37 @@ def sniff_image_type(data):
     return None
 
 
+def sniff_estimate_type(data):
+    """Real type of an uploaded written estimate (PDF or image)."""
+    image_type = sniff_image_type(data)
+    if image_type:
+        return image_type
+    if data.startswith(b"%PDF-"):
+        return "application/pdf"
+    return None
+
+
+def latest_estimate_file(conn, claim_id):
+    return conn.execute(
+        "SELECT * FROM claim_estimate_files WHERE claim_id = ? "
+        "ORDER BY id DESC LIMIT 1",
+        (claim_id,),
+    ).fetchone()
+
+
+def estimate_file_out(row, url_prefix):
+    if row is None:
+        return None
+    return {
+        "id": row["id"],
+        "name": row["original_name"],
+        "content_type": row["content_type"],
+        "size_bytes": row["size_bytes"],
+        "uploaded_at": row["uploaded_at"],
+        "url": f"{url_prefix}/{row['id']}",
+    }
+
+
 def claim_photos(conn, claim_id):
     return conn.execute(
         "SELECT * FROM claim_photos WHERE claim_id = ? ORDER BY id",
@@ -320,17 +359,55 @@ def column(row, name, default=None):
     return row[name] if name in row.keys() else default
 
 
+ESTIMATE_STATUS_LABELS = {
+    "none": "Not provided",
+    "total_only": "Total only — itemisation needed",
+    "uploaded": "Awaiting verification",
+    "verified": "Verified",
+}
+
+
 def serialize_claim(claim, policy_map):
     meta = STATUS_META.get(claim["status"], {"label": claim["status"], "tone": "muted", "closed": False})
     submitted = json.loads(claim["documents_submitted"] or "[]")
     estimate = json.loads(claim["estimate"] or "[]")
+    estimate_state = engine.estimate_state(claim)
+    estimate_usable = engine.estimate_usable(claim)
+    is_theft = str(claim["claim_type"] or "").strip().lower() == "theft"
     missing = missing_documents(claim["claim_type"], submitted)
-    estimate_total = sum(int(item.get("amount_inr", 0)) for item in estimate)
+    line_total = sum(int(item.get("amount_inr", 0)) for item in estimate)
+    stored_total = column(claim, "estimate_total_inr")
+    estimate_total = int(stored_total) if stored_total is not None else line_total
     policy = policy_map.get(claim["policy_no"], {})
     flags = json.loads(column(claim, "flags") or "[]")
     breakdown = json.loads(column(claim, "payable_breakdown") or "null")
     engine_status = column(claim, "engine_status")
     engine_meta = STATUS_META.get(engine_status) if engine_status else None
+
+    estimate_label = ESTIMATE_STATUS_LABELS.get(estimate_state, estimate_state)
+    pending_reason = {
+        "none": "We need your garage's written repair estimate before a payout can be calculated.",
+        "total_only": "You entered a total. We need the itemised garage estimate before depreciation can be applied.",
+        "uploaded": "The uploaded estimate is being verified by our claims team.",
+    }.get(estimate_state)
+    if is_theft and estimate_state != "verified":
+        # A theft payout is based on the insured value, not on repair lines.
+        estimate_label = "Not required for theft"
+        pending_reason = None
+
+    action = next_action(claim["status"], missing)
+    if is_theft and estimate_state == "none":
+        pass
+    elif estimate_state == "uploaded" and claim["status"] == "DOCS_PENDING":
+        action = "We're checking the estimate you uploaded. No action needed unless we ask for more."
+    elif estimate_state == "total_only" and claim["status"] == "MANUAL_REVIEW":
+        action = "Our team is reviewing your claim. We may ask for your garage's itemised estimate."
+    elif (estimate_state == "none" and claim["status"] == "DOCS_PENDING"
+          and "REPAIR_ESTIMATE" in missing):
+        action = "Upload your garage's written repair estimate. You don't need to price the parts yourself."
+    elif estimate_state == "none" and not meta["closed"]:
+        action = "Add your garage's written repair estimate so we can assess the payout."
+
     return {
         "claim_id": claim["claim_id"],
         "claim_type": claim["claim_type"],
@@ -348,9 +425,16 @@ def serialize_claim(claim, policy_map):
         "status_label": meta["label"],
         "status_tone": meta["tone"],
         "closed": meta["closed"],
-        "next_action": next_action(claim["status"], missing),
+        "next_action": action,
         "missing_documents": [{"code": doc, "label": DOC_LABELS.get(doc, doc)} for doc in missing],
         "estimate_total_inr": estimate_total,
+        "estimate_source": column(claim, "estimate_source"),
+        "estimate_status": estimate_state,
+        "estimate_status_label": estimate_label,
+        "estimate_usable": estimate_usable,
+        "estimate_pending_reason": pending_reason,
+        "estimate_verified_at": column(claim, "estimate_verified_at"),
+        "estimate_verified_by": column(claim, "estimate_verified_by"),
         "approved_amount_inr": claim["approved_amount_inr"],
         "status_updated_at": claim["status_updated_at"],
         # Level 2 decision, preserved for both apps to explain later.
@@ -673,26 +757,58 @@ def create_customer_claim():
     documents = list(dict.fromkeys(str(doc) for doc in documents))
 
     estimate = body.get("estimate")
-    if not isinstance(estimate, list) or not estimate:
-        return jsonify({"error": "Add at least one repair estimate line."}), 400
+    estimate_mode = str(body.get("estimate_mode", "")).strip().lower()
+    if estimate_mode not in ("upload", "total", "none", "itemised"):
+        # Backwards compatibility: a caller that only sends itemised lines is
+        # treated as having a verified estimate.
+        estimate_mode = "itemised" if isinstance(estimate, list) and estimate else "none"
+
     clean_estimate = []
     total = 0
-    for line in estimate[:50]:
-        if not isinstance(line, dict):
-            return jsonify({"error": "Each estimate line needs an item, part type and amount."}), 400
-        item = str(line.get("item", "")).strip()
-        part_type = str(line.get("part_type", "")).strip().lower()
-        amount = line.get("amount_inr")
-        if not item or len(item) > 120:
-            return jsonify({"error": "Each estimate line needs a short item name."}), 400
-        if part_type not in ALLOWED_PART_TYPES:
-            return jsonify({"error": "Choose a valid part type for every estimate line."}), 400
-        if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0 or amount > 50_000_000:
-            return jsonify({"error": "Each estimate amount must be a whole rupee value above zero."}), 400
-        total += amount
-        clean_estimate.append({"item": item, "part_type": part_type, "amount_inr": amount})
-    if total > 100_000_000:
-        return jsonify({"error": "The total estimate is too large to submit online."}), 400
+    estimate_source = "customer"
+    estimate_status = "none"
+    if estimate_mode == "itemised":
+        if not isinstance(estimate, list) or not estimate:
+            return jsonify({"error": "Add at least one repair estimate line."}), 400
+        for line in estimate[:50]:
+            if not isinstance(line, dict):
+                return jsonify({"error": "Each estimate line needs an item, part type and amount."}), 400
+            item = str(line.get("item", "")).strip()
+            part_type = str(line.get("part_type", "")).strip().lower()
+            amount = line.get("amount_inr")
+            if not item or len(item) > 120:
+                return jsonify({"error": "Each estimate line needs a short item name."}), 400
+            if part_type not in ALLOWED_PART_TYPES:
+                return jsonify({"error": "Choose a valid part type for every estimate line."}), 400
+            if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0 or amount > 50_000_000:
+                return jsonify({"error": "Each estimate amount must be a whole rupee value above zero."}), 400
+            total += amount
+            clean_estimate.append({"item": item, "part_type": part_type, "amount_inr": amount})
+        if total > 100_000_000:
+            return jsonify({"error": "The total estimate is too large to submit online."}), 400
+        estimate_status = "verified"
+    elif estimate_mode == "total":
+        raw_total = body.get("estimate_total_inr")
+        if (not isinstance(raw_total, int) or isinstance(raw_total, bool)
+                or raw_total <= 0 or raw_total > 50_000_000):
+            return jsonify({
+                "error": "Enter the total repair amount as a whole rupee value above zero."
+            }), 400
+        total = raw_total
+        estimate_status = "total_only"
+    elif estimate_mode == "upload":
+        # The file is attached right after the claim is created. Until then the
+        # claim is simply waiting for its estimate.
+        estimate_source = "document"
+        estimate_status = "none"
+    else:
+        estimate_source = "customer"
+        estimate_status = "none"
+
+    # Giving a total or itemised lines means the customer has supplied the
+    # estimate document itself; an upload adds it once the file arrives.
+    if estimate_status in ("total_only", "verified"):
+        documents = list(dict.fromkeys([*documents, "REPAIR_ESTIMATE"]))
 
     reported_at = engine.iso_ts(engine.now_ist())
     with db() as conn:
@@ -700,8 +816,9 @@ def create_customer_claim():
         conn.execute(
             "INSERT INTO claims (claim_id, policy_no, user_id, claim_type, incident_date, "
             "reported_at, garage_id, description, declarations, documents_submitted, "
-            "estimate, status, status_updated_at, reminders_sent) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+            "estimate, estimate_total_inr, estimate_source, estimate_status, "
+            "status, status_updated_at, reminders_sent) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
             (
                 claim_id,
                 policy_no,
@@ -714,6 +831,9 @@ def create_customer_claim():
                 json.dumps(flags),
                 json.dumps(documents),
                 json.dumps(clean_estimate),
+                total if total else None,
+                estimate_source,
+                estimate_status,
                 "SUBMITTED",
                 reported_at,
             ),
@@ -733,6 +853,17 @@ def create_customer_claim():
             )
         engine.record_notifications(conn, decision, reported_at)
 
+    response_next = next_action(decision["status"], decision["missing_documents"])
+    if estimate_mode == "upload" and decision["status"] == "DOCS_PENDING":
+        response_next = "Add your garage's written repair estimate now. You don't need to price the parts yourself."
+    elif estimate_mode == "none" and "REPAIR_ESTIMATE" in decision["missing_documents"]:
+        response_next = (
+            "Upload your garage's written repair estimate. You don't need to "
+            "price the parts yourself."
+        )
+    elif estimate_mode == "total" and decision["status"] == "MANUAL_REVIEW":
+        response_next = "Our team will review the total you entered. Keep your garage's itemised estimate handy."
+
     return jsonify({
         "claim": {
             "claim_id": claim_id,
@@ -745,13 +876,22 @@ def create_customer_claim():
             "status_label": STATUS_META.get(decision["status"], {}).get("label", decision["status"]),
             "status_tone": STATUS_META.get(decision["status"], {}).get("tone", "muted"),
             "estimate_total_inr": total,
+            "estimate_source": estimate_source,
+            "estimate_status": decision["estimate_state"],
+            "estimate_status_label": ESTIMATE_STATUS_LABELS.get(decision["estimate_state"], decision["estimate_state"]),
+            "estimate_usable": decision["estimate_usable"],
+            "estimate_pending_reason": {
+                "none": "We need your garage's written repair estimate before a payout can be calculated.",
+                "total_only": "You entered a total. We need the itemised garage estimate before depreciation can be applied.",
+                "uploaded": "The uploaded estimate is being verified by our claims team.",
+            }.get(decision["estimate_state"]),
             "estimated_payable_inr": decision["estimated_payable_inr"],
             "flags": decision["flags"],
             "triage_rule": decision["triage_rule"],
             "triage_reason": decision["triage_reason"],
             "missing_documents": decision["missing_documents"],
             "notifications": decision["notifications"],
-            "next_action": next_action(decision["status"], decision["missing_documents"]),
+            "next_action": response_next,
         }
     }), 201
 
@@ -862,6 +1002,101 @@ def customer_claim_photo(claim_id, photo_id):
     )
 
 
+@app.get("/api/customer/claims/<claim_id>/estimate/<int:file_id>")
+@require_session
+def customer_claim_estimate(claim_id, file_id):
+    """Serve the written estimate to the customer who filed the claim."""
+    with db() as conn:
+        claim = conn.execute(
+            "SELECT user_id FROM claims WHERE claim_id = ?", (claim_id,)
+        ).fetchone()
+        row = conn.execute(
+            "SELECT * FROM claim_estimate_files WHERE claim_id = ? AND id = ?",
+            (claim_id, file_id),
+        ).fetchone()
+    if claim is None or row is None:
+        return jsonify({"error": "Estimate file not found."}), 404
+    if claim["user_id"] != g.user["id"]:
+        return jsonify({"error": "You can only view the estimate on your own claim."}), 403
+    return send_from_directory(
+        os.path.join(UPLOAD_DIR, row["claim_id"], "estimates"),
+        row["stored_name"],
+        mimetype=row["content_type"],
+        max_age=0,
+    )
+
+
+@app.post("/api/customer/claims/<claim_id>/estimate")
+@require_session
+def upload_customer_estimate(claim_id):
+    """Attach a written estimate (photo or PDF) to the customer's own claim."""
+    with db() as conn:
+        claim = conn.execute(
+            "SELECT claim_id, user_id, status, estimate_status, documents_submitted "
+            "FROM claims WHERE claim_id = ?",
+            (claim_id,),
+        ).fetchone()
+    if claim is None:
+        return jsonify({"error": "Claim not found."}), 404
+    if claim["user_id"] != g.user["id"]:
+        return jsonify({"error": "You can only add an estimate to your own claim."}), 403
+    if claim["status"] in {"SETTLED", "REJECTED", "AUTO_CLOSED"}:
+        return jsonify({"error": "This claim is closed, so its estimate can no longer be changed."}), 400
+    if claim["estimate_status"] == "verified":
+        return jsonify({
+            "error": "This claim's estimate is already verified. Contact support if it needs to change."
+        }), 400
+
+    file = request.files.get("estimate")
+    if file is None or not file.filename:
+        return jsonify({"error": "Choose a written estimate to upload."}), 400
+    name = os.path.basename(file.filename)[:120] or "estimate"
+    data = file.read(ESTIMATE_MAX_BYTES + 1)
+    if not data:
+        return jsonify({"error": f"{name} is empty."}), 400
+    if len(data) > ESTIMATE_MAX_BYTES:
+        return jsonify({"error": f"{name} is larger than 8 MB."}), 413
+    content_type = sniff_estimate_type(data)
+    if content_type is None:
+        return jsonify({"error": f"{name} is not a PDF, JPG, PNG or WebP file."}), 400
+
+    folder = os.path.join(UPLOAD_DIR, claim["claim_id"], "estimates")
+    os.makedirs(folder, exist_ok=True)
+    stored_name = secrets.token_hex(16) + ESTIMATE_TYPES[content_type]
+    with open(os.path.join(folder, stored_name), "wb") as handle:
+        handle.write(data)
+    uploaded_at = now_utc().isoformat(timespec="seconds")
+
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO claim_estimate_files "
+            "(claim_id, stored_name, original_name, content_type, size_bytes, uploaded_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (claim["claim_id"], stored_name, name, content_type, len(data), uploaded_at),
+        )
+        documents = json.loads(claim["documents_submitted"] or "[]")
+        if "REPAIR_ESTIMATE" not in documents:
+            documents.append("REPAIR_ESTIMATE")
+        conn.execute(
+            "UPDATE claims SET estimate_status = 'uploaded', estimate_source = 'document', "
+            "estimate_verified_at = NULL, estimate_verified_by = NULL, "
+            "documents_submitted = ? WHERE claim_id = ?",
+            (json.dumps(documents), claim["claim_id"]),
+        )
+        refresh_decision(
+            conn, claim["claim_id"],
+            note="Estimate uploaded — awaiting verification.",
+        )
+        row = latest_estimate_file(conn, claim["claim_id"])
+
+    prefix = f"/api/customer/claims/{claim['claim_id']}/estimate"
+    return jsonify({
+        "estimate_status": "uploaded",
+        "estimate_status_label": ESTIMATE_STATUS_LABELS["uploaded"],
+        "estimate_file": estimate_file_out(row, prefix),
+    }), 201
+
+
 # ---- status history ----------------------------------------------------
 
 def record_status_event(conn, claim_id, status, note, at,
@@ -877,6 +1112,45 @@ def record_status_event(conn, claim_id, status, note, at,
         "VALUES (?, ?, ?, ?, ?, ?)",
         (claim_id, status, note, at, actor_user_id, actor_name),
     )
+
+
+def refresh_decision(conn, claim_id, policy=None, update_status=None, note=None,
+                     actor_user_id=None, actor_name=None, notify=False,
+                     evaluated_at=None):
+    """Re-run triage after the claim's inputs change (e.g. estimate verified).
+
+    Only claims still waiting on the engine (SUBMITTED / DOCS_PENDING) have their
+    operational status moved. Once an adjuster has set a status, the new engine
+    result is stored as a recommendation only, exactly like the backfill.
+    """
+    claim = conn.execute(
+        "SELECT * FROM claims WHERE claim_id = ?", (claim_id,)
+    ).fetchone()
+    if claim is None:
+        return None, False
+    if policy is None:
+        policy = conn.execute(
+            "SELECT * FROM policies WHERE policy_no = ?", (claim["policy_no"],)
+        ).fetchone()
+        if policy is None:
+            return None, False
+
+    result = engine.triage(conn, claim, policy)
+    if update_status is None:
+        update_status = claim["status"] in ("SUBMITTED", "DOCS_PENDING")
+    at = engine.iso_ts(
+        engine.parse_datetime(evaluated_at) if evaluated_at else engine.now_ist()
+    )
+    engine.apply_result(conn, claim_id, result, at, update_status=update_status)
+    changed = bool(update_status and claim["status"] != result["status"])
+    if changed:
+        record_status_event(
+            conn, claim_id, result["status"], note or result["customer_note"], at,
+            actor_user_id=actor_user_id, actor_name=actor_name,
+        )
+        if notify:
+            engine.record_notifications(conn, result, at, only_new=True)
+    return result, changed
 
 
 def build_timeline(claim, claim_out, event_rows, include_actor=False):
@@ -955,6 +1229,7 @@ def customer_claim_detail(claim_id):
             (claim_id,),
         ).fetchall()
         photo_rows = claim_photos(conn, claim_id)
+        estimate_file_row = latest_estimate_file(conn, claim_id)
 
     if claim is None:
         return jsonify({"error": "Claim not found."}), 404
@@ -965,6 +1240,7 @@ def customer_claim_detail(claim_id):
     submitted = json.loads(claim["documents_submitted"] or "[]")
     declarations = json.loads(claim["declarations"] or "{}")
     estimate = json.loads(claim["estimate"] or "[]")
+    estimate_state = engine.estimate_state(claim)
     required = set(REQUIRED_DOCS.get(claim["claim_type"] or "", []))
 
     # Documents are the only thing the customer can act on, so show all six
@@ -975,6 +1251,7 @@ def customer_claim_detail(claim_id):
             "label": label,
             "required": code in required,
             "submitted": code in submitted,
+            "estimate_pending": code == "REPAIR_ESTIMATE" and estimate_state in ("uploaded", "total_only"),
         }
         for code, label in DOC_LABELS.items()
     ]
@@ -996,11 +1273,20 @@ def customer_claim_detail(claim_id):
         "documents": documents,
         "declarations": declarations,
         "estimate": estimate,
+        "estimate_file": estimate_file_out(
+            estimate_file_row,
+            f"/api/customer/claims/{claim['claim_id']}/estimate",
+        ),
         "photos": [
             photo_out(row, f"/api/customer/claims/{claim['claim_id']}/photos")
             for row in photo_rows
         ],
         "can_upload_photos": claim["user_id"] == g.user["id"],
+        "can_upload_estimate": bool(
+            claim["user_id"] == g.user["id"]
+            and claim["status"] not in {"SETTLED", "REJECTED", "AUTO_CLOSED"}
+            and str(claim["claim_type"] or "").strip().lower() != "theft"
+        ),
         "photo_limit": PHOTO_MAX_PER_CLAIM,
         "timeline": timeline,
         "timeline_source": timeline_source,
@@ -1126,8 +1412,9 @@ def api_create_claim():
         conn.execute(
             "INSERT INTO claims (claim_id, policy_no, user_id, claim_type, incident_date, "
             "reported_at, garage_id, description, declarations, documents_submitted, "
-            "estimate, status, status_updated_at, reminders_sent) "
-            "VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, 0)",
+            "estimate, estimate_total_inr, estimate_source, estimate_status, "
+            "status, status_updated_at, reminders_sent) "
+            "VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'api', ?, 'SUBMITTED', ?, 0)",
             (
                 claim_id,
                 claim["policy_no"],
@@ -1139,6 +1426,8 @@ def api_create_claim():
                 json.dumps(claim["declarations"]),
                 json.dumps(claim["documents_submitted"]),
                 json.dumps(claim["estimate"]),
+                sum(int(line.get("amount_inr", 0)) for line in claim["estimate"]) or None,
+                "verified" if claim["estimate"] else "none",
                 claim["reported_at"],
             ),
         )

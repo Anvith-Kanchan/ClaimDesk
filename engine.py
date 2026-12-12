@@ -239,6 +239,55 @@ def _estimate_lines(claim):
     return clean
 
 
+ESTIMATE_USABLE_STATUSES = ("verified", "itemised")
+
+
+def estimate_state(claim):
+    """How usable the customer's repair estimate is.
+
+    ``none``       no estimate was provided
+    ``total_only`` one total was entered; it cannot be split by part type
+    ``uploaded``   a written estimate was uploaded and awaits staff verification
+    ``verified``   itemised lines are available (or the row predates the fields)
+    """
+    raw = str(_claim_field(claim, "estimate_status", "") or "").strip().lower()
+    lines = _estimate_lines(claim)
+    if raw in ESTIMATE_USABLE_STATUSES and lines:
+        return "verified"
+    if raw == "uploaded":
+        return "uploaded"
+    if raw == "total_only":
+        return "total_only"
+    # Seeded and practice claims predate the estimate fields. Existing itemised
+    # lines are real data, so treat them as verified rather than re-asking.
+    if lines:
+        return "verified"
+    return "none"
+
+
+def estimate_usable(claim, claim_type=None):
+    """True when the engine may calculate and show a payout.
+
+    A theft payout is IDV-based and needs no repair estimate. Every other claim
+    needs verified, itemised lines so the part-type reductions are real.
+    """
+    kind = str(claim_type or _claim_field(claim, "claim_type", "")).strip().lower()
+    if kind == "theft":
+        return True
+    return estimate_state(claim) == "verified"
+
+
+def estimate_gross(claim):
+    """The customer's stated gross repair cost, itemised or total-only."""
+    lines = _estimate_lines(claim)
+    if lines:
+        return sum(line["amount_inr"] for line in lines)
+    try:
+        return max(0, int(_claim_field(claim, "estimate_total_inr", 0) or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 def _documents(claim):
     docs = _claim_field(claim, "documents_submitted", [])
     if isinstance(docs, str):
@@ -436,7 +485,7 @@ def calculate_payout(claim, policy, incident, zero_dep_eligible):
 # ---- flags and triage ---------------------------------------------------
 
 def compute_flags(conn, claim, policy, incident, reported, payout,
-                  approved_count, exclude_claim_id=None):
+                  approved_count, exclude_claim_id=None, gross_override=None):
     """B2 flags.  Rule flags (POLICY_INACTIVE, EXCLUSION, NCB_ADVISORY) are
     added by :func:`triage` because they only apply when that rule wins.
     """
@@ -455,7 +504,7 @@ def compute_flags(conn, claim, policy, incident, reported, payout,
         flags.add("DUPLICATE_SUSPECTED")
 
     claim_type = str(_claim_field(claim, "claim_type", "")).strip().lower()
-    gross = sum(line["amount_inr"] for line in _estimate_lines(claim))
+    gross = gross_override if gross_override is not None else estimate_gross(claim)
     try:
         idv = Decimal(str(_policy_field(policy, "idv_inr", 0) or 0))
     except (TypeError, ValueError):
@@ -480,6 +529,9 @@ def triage(conn, claim, policy):
     incident = parse_date(claim.get("incident_date"))
     reported = parse_datetime(claim.get("reported_at")) or now_ist()
     claim_type = str(claim.get("claim_type", "")).strip().lower()
+    state = estimate_state(claim)
+    usable = estimate_usable(claim, claim_type)
+    gross = estimate_gross(claim)
 
     active = policy_active(policy, incident)
     submitted = _documents(claim)
@@ -491,18 +543,19 @@ def triage(conn, claim, policy):
     zero_dep_eligible = bool(_policy_field(policy, "zero_dep_addon", False)) and approved_count < 2
 
     breakdown = calculate_payout(claim, policy, incident, zero_dep_eligible)
-    base_payout = int(breakdown["payable_inr"])
+    base_payout = int(breakdown["payable_inr"]) if usable else 0
     ncb = ncb_at_stake(policy)
     network = garage_is_network(conn, claim.get("garage_id"))
 
     flags = compute_flags(
-        conn, claim, policy, incident, reported, base_payout,
-        approved_count, exclude_claim_id=claim_id,
+        conn, claim, policy, incident, reported,
+        base_payout if usable else gross,
+        approved_count, exclude_claim_id=claim_id, gross_override=gross,
     )
 
     rule = None
     status = None
-    payout = base_payout
+    payout = base_payout if usable else None
     reason = ""
     customer_note = ""
 
@@ -527,13 +580,33 @@ def triage(conn, claim, policy):
     elif missing:
         rule = "R3"
         status = "DOCS_PENDING"
+        if missing == ["REPAIR_ESTIMATE"]:
+            reason = (
+                "R3: no repair estimate provided → documents pending."
+            )
+            customer_note = (
+                "Upload your garage's written repair estimate. You don't need "
+                "to price the parts yourself."
+            )
+        else:
+            reason = (
+                "R3: required documents missing — "
+                f"{', '.join(missing)} → documents pending."
+            )
+            customer_note = (
+                "We need these documents before the review can continue: "
+                f"{', '.join(missing)}."
+            )
+    elif state == "uploaded" and not usable:
+        rule = "R3"
+        status = "DOCS_PENDING"
         reason = (
-            "R3: required documents missing — "
-            f"{', '.join(missing)} → documents pending."
+            "R3: written repair estimate uploaded, verification pending "
+            "→ documents pending."
         )
         customer_note = (
-            "We need these documents before the review can continue: "
-            f"{', '.join(missing)}."
+            "We've received your garage's estimate. Our team will verify it "
+            "before the review continues."
         )
     elif claim_type == "theft" or "TOTAL_LOSS_CANDIDATE" in flags or "HIGH_VALUE" in flags:
         rule = "R4"
@@ -546,7 +619,10 @@ def triage(conn, claim, policy):
                 f"gross estimate exceeds 75% of IDV"
             )
         if "HIGH_VALUE" in flags:
-            reasons.append(f"estimated payout ₹{base_payout:,} is above ₹1,00,000")
+            if usable:
+                reasons.append(f"estimated payout ₹{base_payout:,} is above ₹1,00,000")
+            else:
+                reasons.append(f"stated repair total ₹{gross:,} is above ₹1,00,000")
         reason = f"R4: {'; '.join(reasons)} → senior review."
         customer_note = "A senior assessor is giving this claim a second review."
     elif flags & {"EARLY_CLAIM", "LATE_INTIMATION", "DUPLICATE_SUSPECTED"}:
@@ -562,7 +638,7 @@ def triage(conn, claim, policy):
             reasons.append("another live claim on this policy is within 3 days")
         reason = f"R5: {'; '.join(reasons)} → manual review."
         customer_note = "An assessor is reviewing this claim."
-    elif ncb > 0 and base_payout < ncb:
+    elif usable and ncb > 0 and base_payout < ncb:
         rule = "R6"
         status = "CUSTOMER_CONFIRMATION_PENDING"
         flags.add("NCB_ADVISORY")
@@ -574,7 +650,7 @@ def triage(conn, claim, policy):
             f"Your estimated payout is ₹{base_payout:,}. Claiming may reduce your "
             f"no-claim bonus by ₹{ncb:,}, so please confirm whether you want to proceed."
         )
-    elif base_payout <= FAST_TRACK_LIMIT_INR and network:
+    elif usable and base_payout <= FAST_TRACK_LIMIT_INR and network:
         rule = "R7"
         status = "FAST_TRACK_APPROVED"
         reason = (
@@ -587,7 +663,17 @@ def triage(conn, claim, policy):
     else:
         rule = "R8"
         status = "MANUAL_REVIEW"
-        if not network:
+        if not usable:
+            if state == "total_only":
+                why = (
+                    "only a total repair amount was provided; itemised lines are "
+                    "needed before depreciation can be applied"
+                )
+            elif state == "uploaded":
+                why = "the written estimate is waiting for staff verification"
+            else:
+                why = "there is no usable repair estimate yet"
+        elif not network:
             why = "the garage is outside the network"
         elif base_payout > FAST_TRACK_LIMIT_INR:
             why = f"payout ₹{base_payout:,} is above the ₹25,000 fast-track limit"
@@ -605,8 +691,13 @@ def triage(conn, claim, policy):
         notifications.append("NCB_ADVISORY")
     # REJECT_RECOMMENDED deliberately sends no customer message.
 
-    if int(payout) != base_payout:
-        breakdown = dict(breakdown)
+    breakdown = dict(breakdown)
+    if payout is None:
+        # No usable estimate means no number may be presented as a payout.
+        breakdown["payable_inr"] = None
+        breakdown["payout_pending"] = True
+        breakdown["estimate_state"] = state
+    elif int(payout) != base_payout:
         breakdown["calculated_payable_inr"] = base_payout
         breakdown["payable_inr"] = int(payout)
         breakdown["overridden_by_rule"] = rule
@@ -616,7 +707,7 @@ def triage(conn, claim, policy):
         "claim_id": claim_id,
         "status": status,
         "flags": ordered_flags,
-        "estimated_payable_inr": int(payout),
+        "estimated_payable_inr": int(payout) if payout is not None else None,
         "missing_documents": missing,
         "notifications": notifications,
         "triage_rule": rule,
@@ -624,12 +715,16 @@ def triage(conn, claim, policy):
         "customer_note": customer_note,
         "ncb_at_stake_inr": ncb,
         "payable_breakdown": breakdown,
-        "customer_pays_inr": max(0, int(breakdown["gross_estimate_inr"]) - int(payout)),
+        "customer_pays_inr": max(
+            0, int(breakdown["gross_estimate_inr"]) - int(payout or 0)
+        ),
         "policy_active": active,
         "exclusion_reason": exclusion,
         "zero_dep_applied": bool(breakdown.get("zero_dep_applied")),
         "approved_claims_in_year": approved_count,
         "garage_network": network,
+        "estimate_state": state,
+        "estimate_usable": usable,
     }
 
 
@@ -775,8 +870,22 @@ def add_notification(conn, claim_id, template, created_at, payload=None):
     )
 
 
-def record_notifications(conn, result, created_at):
+def record_notifications(conn, result, created_at, only_new=False):
+    """Write the outbox rows for a decision.
+
+    ``only_new`` skips templates the claim already has. It is used when an
+    estimate is verified and triage is re-run, so the ACK or DOCS_MISSING row
+    from filing cannot be duplicated.
+    """
     templates = result.get("notifications", [])
+    if only_new:
+        existing = {
+            row["template"] for row in conn.execute(
+                "SELECT template FROM notifications WHERE claim_id = ?",
+                (result["claim_id"],),
+            ).fetchall()
+        }
+        templates = [template for template in templates if template not in existing]
     for template in templates:
         add_notification(
             conn, result["claim_id"], template, created_at,

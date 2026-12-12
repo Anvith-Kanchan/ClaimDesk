@@ -91,12 +91,17 @@
   .tab .n { color: var(--muted); font-weight: 600; margin-left: 3px; }
   .tab.active { background: var(--ink); border-color: var(--ink); color: #fff; }
   .tab.active .n { color: rgba(255,255,255,.75); }
-  .queue-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 11px; }
+  .queue-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 11px; }
   .queue-tools .count { color: var(--muted); font-size: .78rem; }
+  .queue-selects {
+    display: flex; flex: 1 1 260px; flex-wrap: wrap; justify-content: flex-end;
+    gap: 8px; min-width: 0;
+  }
   .sort {
     border: 1px solid var(--line); background: #fff; border-radius: 8px;
     padding: 7px 9px; font-size: .78rem; color: var(--ink);
   }
+  .queue-selects .sort { flex: 1 1 140px; max-width: 100%; min-width: 0; }
   .queue-list { padding: 10px; display: grid; gap: 8px; }
   .queue-item {
     text-align: left; width: 100%; border: 1px solid var(--line); background: var(--card);
@@ -105,9 +110,10 @@
   }
   .queue-item:hover { border-color: #9fc9c4; transform: translateY(-1px); }
   .queue-item.selected { border-color: var(--brand); box-shadow: 0 0 0 2px rgba(15,118,110,.14); }
-  .qi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .qi-id { font-family: ui-monospace, Consolas, monospace; font-size: .74rem; color: var(--muted); }
+  .qi-top { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+  .qi-id { margin-left: auto; font-family: ui-monospace, Consolas, monospace; font-size: .74rem; color: var(--muted); }
   .qi-title { font-weight: 700; font-size: .92rem; line-height: 1.3; }
+  .qi-priority-reason { color: var(--muted); font-size: .72rem; line-height: 1.35; }
   .qi-meta { display: flex; flex-wrap: wrap; gap: 3px 10px; color: var(--muted); font-size: .77rem; }
   .qi-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: .78rem; }
   .qi-foot .needs { color: var(--warn); font-weight: 700; }
@@ -121,6 +127,15 @@
   .tone-warn { background: var(--warn-bg); color: var(--warn); }
   .tone-bad { background: var(--bad-bg); color: var(--bad); }
   .tone-muted { background: var(--muted-bg); color: var(--muted); }
+  .priority-badge {
+    display: inline-flex; align-items: center; padding: 3px 7px; border: 1px solid transparent;
+    border-radius: 999px; font-size: .65rem; font-weight: 800; letter-spacing: .02em;
+    white-space: nowrap;
+  }
+  .priority-urgent { background: var(--bad-bg); color: var(--error); border-color: #fecaca; }
+  .priority-high { background: var(--warn-bg); color: var(--warn); border-color: #f5d0a9; }
+  .priority-normal { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+  .priority-low { background: var(--muted-bg); color: var(--muted); border-color: var(--line); }
   .queue-item:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
   .qi-right { display: inline-flex; align-items: baseline; gap: 6px; }
   .qi-wait { font-weight: 600; }
@@ -214,6 +229,7 @@
   .decision-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
   .decision-head h2 { margin-bottom: 4px; }
   .decision-reason { color: var(--ink); font-size: .9rem; line-height: 1.5; margin: 0; }
+  .decision-rule-hint { color: var(--muted); font-size: .78rem; line-height: 1.4; margin: 4px 0 0; }
   .rule-chip {
     flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
     min-width: 42px; padding: 5px 9px; border-radius: 999px; background: #e0e7ff;
@@ -268,6 +284,24 @@
   .action-form button:disabled { opacity: .55; cursor: wait; }
   .action-error { color: var(--error); background: var(--error-bg); border-radius: 8px; padding: 9px 11px; font-size: .82rem; display: none; }
   .action-error.show { display: block; }
+  .estimate-form-row {
+    display: grid; grid-template-columns: 1.7fr 1fr 1fr 32px; gap: 8px; align-items: center;
+  }
+  .estimate-form-row input, .estimate-form-row select {
+    padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: .84rem;
+  }
+  .estimate-form-row .row-remove {
+    width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 8px;
+    background: #fff; color: var(--muted); cursor: pointer;
+  }
+  .estimate-form-row .row-remove:hover { color: var(--error); border-color: var(--error); }
+  .estimate-form-total { display: flex; justify-content: space-between; padding: 8px 0; font-size: .85rem; color: var(--muted); }
+  .estimate-form-total strong { color: var(--ink); }
+  .file-link { display: inline-flex; gap: 6px; align-items: center; font-size: .83rem; }
+  @media (max-width: 700px) {
+    .estimate-form-row { grid-template-columns: 1fr 1fr 32px; }
+    .estimate-form-row .ops-est-item { grid-column: 1 / -1; }
+  }
   .closed-note { color: var(--muted); font-size: .86rem; line-height: 1.5; margin: 0; }
   .detail-loading { color: var(--muted); padding: 60px 10px; text-align: center; }
   .detail-empty {
@@ -331,12 +365,22 @@
       </div>
       <div class="queue-tools">
         <span class="count" id="queue-count">Loading…</span>
+        <div class="queue-selects">
+        <select id="priority-filter" class="sort" aria-label="Filter by priority">
+          <option value="all">All priorities</option>
+          <option value="urgent">Urgent</option>
+          <option value="high">High</option>
+          <option value="normal">Normal</option>
+          <option value="low">Low</option>
+        </select>
         <select id="sort" class="sort" aria-label="Sort queue">
+          <option value="priority">Priority, then longest waiting</option>
           <option value="waiting">Longest waiting</option>
           <option value="oldest">Oldest reported</option>
           <option value="newest">Newest reported</option>
           <option value="amount">Highest estimate</option>
         </select>
+        </div>
       </div>
     </div>
     <div id="queue-list" class="queue-list"></div>
@@ -354,11 +398,17 @@
 
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
+<script src="/queue_logic.js"></script>
 <script>
   const $ = (selector, root = document) => root.querySelector(selector);
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g,
     (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
   const money = (value) => "₹" + new Intl.NumberFormat("en-IN").format(Math.round(value || 0));
+  const amountLabel = (claim) => {
+    if (claim.estimate_total_inr > 0) return money(claim.estimate_total_inr);
+    if (claim.claim_type === "theft") return "IDV based";
+    return `<span class="muted" style="font-size:.72rem">Estimate pending</span>`;
+  };
   const fmtDate = (value) => {
     if (!value) return "—";
     const date = new Date(value);
@@ -409,12 +459,24 @@
     return `Waiting ${days} days`;
   };
 
+  const RULE_EXPLANATIONS = {
+    R1: "The policy did not cover the incident date.",
+    R2: "A declared exclusion applies to this claim.",
+    R3: "Required claim documents are missing.",
+    R4: "Theft, high value, or possible total loss needs senior review.",
+    R5: "Timing concerns or a possible duplicate need manual review.",
+    R6: "The estimated payout is lower than the no-claim bonus at stake.",
+    R7: "A small estimate at a network garage qualifies for fast-track approval.",
+    R8: "The claim does not meet fast-track conditions and needs manual review.",
+  };
+
   const state = {
     claims: [],
     counts: {},
     filter: "needs_action",
+    priority: "all",
     search: "",
-    sort: "waiting",
+    sort: "priority",
     selected: null,
     detail: null,
     loadingQueue: false,
@@ -449,24 +511,12 @@
   }
 
   function visibleClaims() {
-    const query = state.search.trim().toLowerCase();
-    const filtered = state.claims.filter((claim) => {
-      if (state.filter !== "all" && claim.group !== state.filter) return false;
-      if (!query) return true;
-      return [
-        claim.claim_id, claim.policy_no, claim.vehicle, claim.reg_no,
-        claim.holder_name, claim.description, claim.claim_type_label,
-      ].some((value) => String(value || "").toLowerCase().includes(query));
+    return ClaimQueueLogic.filterAndSortClaims(state.claims, {
+      group: state.filter,
+      priority: state.priority,
+      search: state.search,
+      sort: state.sort,
     });
-    const byOldest = (a, b) => String(a.reported_at).localeCompare(String(b.reported_at));
-    const byWaiting = (a, b) =>
-      (Number(Boolean(a.closed)) - Number(Boolean(b.closed)))
-      || String(lastUpdateAt(a)).localeCompare(String(lastUpdateAt(b)));
-    if (state.sort === "waiting") filtered.sort(byWaiting);
-    else if (state.sort === "newest") filtered.sort((a, b) => byOldest(b, a));
-    else if (state.sort === "amount") filtered.sort((a, b) => (b.estimate_total_inr || 0) - (a.estimate_total_inr || 0));
-    else filtered.sort(byOldest);
-    return filtered;
   }
 
   function renderCounts() {
@@ -507,7 +557,9 @@
         if (clear) clear.addEventListener("click", () => {
           state.search = "";
           state.filter = "all";
+          state.priority = "all";
           $("#search").value = "";
+          $("#priority-filter").value = "all";
           document.querySelectorAll("#tabs .tab").forEach((el) => {
             const on = el.dataset.filter === "all";
             el.classList.toggle("active", on);
@@ -522,25 +574,31 @@
     }
 
     list.innerHTML = claims.map((claim) => {
+      const priorityLabel = (claim.priority || "normal")
+        .replace(/^\w/, (letter) => letter.toUpperCase());
       const left = claim.closed
         ? `<span class="muted">Closed</span>`
         : claim.missing_count
           ? `<span class="needs">${claim.missing_count} doc${claim.missing_count === 1 ? "" : "s"} needed</span>`
           : `<span class="muted">Documents complete</span>`;
       const right = claim.closed
-        ? `<span class="qi-amount">${money(claim.estimate_total_inr)}</span>`
-        : `<span class="qi-right"><span class="qi-amount">${money(claim.estimate_total_inr)}</span><span class="muted">·</span><span class="qi-wait${isStale(claim) ? " stale" : ""}">${esc(waitingLabel(claim))}</span></span>`;
+        ? `<span class="qi-amount">${amountLabel(claim)}</span>`
+        : `<span class="qi-right"><span class="qi-amount">${amountLabel(claim)}</span><span class="muted">·</span><span class="qi-wait${isStale(claim) ? " stale" : ""}">${esc(waitingLabel(claim))}</span></span>`;
       return `
         <button type="button" class="queue-item${claim.claim_id === state.selected ? " selected" : ""}" data-claim-id="${esc(claim.claim_id)}">
           <span class="qi-top">
             <span class="badge tone-${esc(claim.status_tone)}">${esc(claim.status_label)}</span>
-            ${claim.triage_rule ? `<span class="rule-chip mini">${esc(claim.triage_rule)}</span>` : ""}
+            <span class="priority-badge priority-${esc(claim.priority || "normal")}"
+              title="${esc(claim.priority_reason || "Priority unavailable")}"
+              aria-label="${esc(priorityLabel)} priority: ${esc(claim.priority_reason || "No reason provided")}">${esc(priorityLabel)}</span>
+            ${claim.triage_rule ? `<span class="rule-chip mini" title="${esc(RULE_EXPLANATIONS[claim.triage_rule] || "")}">${esc(claim.triage_rule)}</span>` : ""}
             ${claim.engine_status && claim.engine_status !== claim.status
               ? `<span class="engine-chip" title="The rules engine recommended a different status">${esc(claim.engine_status_label || claim.engine_status.replace(/_/g, " ").toLowerCase())}</span>`
               : ""}
             <span class="qi-id">${esc(claim.claim_id)}</span>
           </span>
           <span class="qi-title">${esc(claim.claim_type_label)}${claim.vehicle ? " · " + esc(claim.vehicle) : ""}</span>
+          <span class="qi-priority-reason">${esc(claim.priority_reason || "Priority information unavailable.")}</span>
           <span class="qi-meta">
             <span>${esc(claim.holder_name || "Policyholder")}</span>
             <span>${esc(claim.policy_no)}</span>
@@ -649,6 +707,11 @@
 
     const estimate = data.estimate.map((line) => `
       <div class="line"><span>${esc(line.item)} <small>· ${esc(line.part_type)}</small></span><strong>${money(line.amount_inr)}</strong></div>`).join("");
+    const estimateState = claim.estimate_status || "none";
+    const estimateFile = data.estimate_file;
+    const estimateFileLink = estimateFile
+      ? `<p style="margin:8px 0"><a class="file-link" href="${esc(estimateFile.url)}" target="_blank" rel="noopener">View written estimate · ${esc(estimateFile.name)}</a></p>`
+      : "";
 
     const photos = data.photos || [];
     const photoGrid = photos.map((photo) => `
@@ -669,6 +732,9 @@
 
     const cause = (data.declarations || {}).cause;
     const decision = data.decision;
+    const ruleExplanation = decision
+      ? RULE_EXPLANATIONS[decision.rule] || "A triage rule matched this claim."
+      : "";
     const decisionFlags = decision ? (decision.flags || []) : [];
     const flagChips = decisionFlags.length
       ? decisionFlags.map((flag) => `<span class="flag-chip">${esc(flag.replace(/_/g, " "))}</span>`).join("")
@@ -709,12 +775,13 @@
           <div>
             <h2>Automated triage</h2>
             <p class="decision-reason">${esc(decision.reason)}</p>
+            <p class="decision-rule-hint">${esc(ruleExplanation)}</p>
           </div>
           <span class="rule-chip">${esc(decision.rule)}</span>
         </div>
         ${engineCompare}
         <div class="decision-metrics">
-          <div class="decision-metric"><span>Estimated payout</span><strong>${money(decision.estimated_payable_inr)}</strong></div>
+          <div class="decision-metric"><span>Estimated payout</span><strong>${decision.estimated_payable_inr != null ? money(decision.estimated_payable_inr) : "Pending estimate"}</strong></div>
           <div class="decision-metric"><span>NCB at stake</span><strong>${money(decision.ncb_at_stake_inr)}</strong></div>
           <div class="decision-metric"><span>Zero-dep cover</span><strong>${breakdown && breakdown.zero_dep_applied ? "Applied" : "Not applied"}</strong></div>
         </div>
@@ -733,7 +800,7 @@
         </label>
         <label id="approve-amount-field" class="hidden">Approved amount (₹)
           <input id="approve-amount" type="number" min="1" step="1" inputmode="numeric"
-            value="${claim.estimated_payable_inr != null ? Math.round(claim.estimated_payable_inr) : (claim.estimate_total_inr != null ? Math.round(claim.estimate_total_inr) : "")}"
+            value="${claim.estimate_usable && claim.estimated_payable_inr != null ? Math.round(claim.estimated_payable_inr) : ""}"
             placeholder="e.g. 18000">
           <span class="hint">What the insurer will pay. Prefilled from the engine's payout estimate — adjust it if the approval is different.</span>
         </label>
@@ -807,11 +874,41 @@
         </section>
 
         <section class="panel">
-          <h2>Repair estimate</h2>
-          <div class="estimate">${estimate || `<div class="line"><span>No estimate lines</span></div>`}</div>
-          <div class="total">Total estimate <strong>${money(claim.estimate_total_inr)}</strong></div>
+          <h2>Repair estimate
+            <span class="badge tone-${estimateState === "verified" ? "good" : (estimateState === "none" ? "muted" : "warn")}">${esc(claim.estimate_status_label || "Not provided")}</span>
+          </h2>
+          ${estimateState === "verified" && estimate
+            ? `<div class="estimate">${estimate}</div><div class="total">Total estimate <strong>${money(claim.estimate_total_inr)}</strong></div>`
+            : estimateState === "total_only"
+              ? `<p class="muted" style="font-size:.85rem">Customer entered a total of <strong>${money(claim.estimate_total_inr)}</strong>. Itemise the garage quote before applying reductions.</p>`
+              : estimateState === "uploaded"
+                ? `<p class="muted" style="font-size:.85rem">Written estimate uploaded and awaiting verification.</p>`
+                : `<p class="muted" style="font-size:.85rem">${claim.claim_type === "theft" ? "Not required for theft — payout is IDV based." : "No repair estimate provided yet."}</p>`}
+          ${estimateFileLink}
+          ${claim.estimate_verified_at ? `<p class="muted" style="font-size:.78rem">Verified ${esc(fmtDateTime(claim.estimate_verified_at))}${claim.estimate_verified_by ? ` by ${esc(claim.estimate_verified_by)}` : ""}.</p>` : ""}
           ${claim.approved_amount_inr != null ? `<div class="total">Approved amount <strong>${money(claim.approved_amount_inr)}</strong></div>` : ""}
         </section>
+
+        ${data.can_verify_estimate ? `
+        <section class="panel">
+          <h2>Verify &amp; itemise estimate</h2>
+          <p class="muted" style="font-size:.82rem; line-height:1.5">
+            Enter the lines from the garage's written estimate. The engine recalculates
+            depreciation, the payout and the recommendation. A claim still waiting on
+            documents moves automatically; an adjuster's later status is not overwritten.
+          </p>
+          <form class="action-form" id="estimate-form">
+            <div id="ops-estimate-rows" style="display:grid; gap:8px"></div>
+            <button type="button" class="tab" id="ops-add-estimate-row" style="justify-self:start">+ Add line</button>
+            <div class="estimate-form-total"><span>Total</span><strong id="ops-estimate-total">₹0</strong></div>
+            <label>Note for the customer
+              <textarea id="estimate-note" maxlength="280" required>Estimate verified and itemised.</textarea>
+              <span class="hint">This note appears in the customer's timeline if the status changes. 3–280 characters.</span>
+            </label>
+            <div class="action-error" id="estimate-error" role="alert"></div>
+            <button type="submit" id="estimate-submit">Verify &amp; recalculate</button>
+          </form>
+        </section>` : ""}
 
         <section class="panel span-2">
           <h2>Status history</h2>
@@ -831,6 +928,11 @@
       form.addEventListener("submit", submitStatus);
       bindStatusAction(form);
     }
+    const estimateForm = $("#estimate-form");
+    if (estimateForm) {
+      setupOpsEstimateForm(estimateForm, data.estimate || []);
+      estimateForm.addEventListener("submit", submitEstimateVerification);
+    }
   }
 
   function bindStatusAction(form) {
@@ -846,6 +948,113 @@
     };
     select.addEventListener("change", sync);
     sync();
+  }
+
+  const OPS_PART_TYPES = [
+    ["metal", "Metal"], ["plastic", "Plastic"], ["rubber", "Rubber"],
+    ["fibreglass", "Fibreglass"], ["paint", "Paint"], ["glass", "Glass"],
+    ["labour", "Labour"],
+  ];
+
+  function opsEstimateRow(prefill = {}) {
+    const row = document.createElement("div");
+    row.className = "estimate-form-row";
+    row.innerHTML = `
+      <input class="ops-est-item" maxlength="120" placeholder="Item (e.g. Rear bumper)"
+        value="${esc(prefill.item || "")}">
+      <select class="ops-est-part">${OPS_PART_TYPES.map(([value, label]) =>
+        `<option value="${esc(value)}"${prefill.part_type === value ? " selected" : ""}>${esc(label)}</option>`).join("")}</select>
+      <input class="ops-est-amount" type="number" min="1" step="1" placeholder="Amount (₹)"
+        value="${prefill.amount_inr || ""}">
+      <button type="button" class="row-remove" title="Remove line">×</button>`;
+    return row;
+  }
+
+  function opsEstimateTotal(rows) {
+    return [...rows.querySelectorAll(".ops-est-amount")]
+      .map((input) => Number(input.value) || 0)
+      .reduce((sum, amount) => sum + amount, 0);
+  }
+
+  function collectOpsEstimate(rows) {
+    const items = [];
+    for (const row of rows.querySelectorAll(".estimate-form-row")) {
+      const item = row.querySelector(".ops-est-item").value.trim();
+      const part_type = row.querySelector(".ops-est-part").value;
+      const raw = row.querySelector(".ops-est-amount").value.trim();
+      if (!item && !raw) continue;
+      const amount = Number(raw);
+      if (!item) return { error: "Every estimate line needs an item name." };
+      if (!Number.isInteger(amount) || amount <= 0) {
+        return { error: "Every amount must be a whole rupee value above zero." };
+      }
+      items.push({ item, part_type, amount_inr: amount });
+    }
+    if (!items.length) return { error: "Add at least one itemised estimate line." };
+    return { items };
+  }
+
+  function setupOpsEstimateForm(form, lines) {
+    const rows = $("#ops-estimate-rows", form);
+    const total = $("#ops-estimate-total", form);
+    const update = () => { total.textContent = money(opsEstimateTotal(rows)); };
+    const add = (line) => {
+      const row = opsEstimateRow(line);
+      row.querySelector(".row-remove").addEventListener("click", () => {
+        row.remove();
+        update();
+      });
+      row.querySelector(".ops-est-amount").addEventListener("input", update);
+      rows.appendChild(row);
+    };
+    (lines.length ? lines : [{}]).slice(0, 100).forEach(add);
+    update();
+    $("#ops-add-estimate-row", form).addEventListener("click", () => {
+      add({});
+      update();
+    });
+  }
+
+  async function submitEstimateVerification(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const rows = $("#ops-estimate-rows", form);
+    const errorBox = $("#estimate-error", form);
+    const button = $("#estimate-submit", form);
+    const result = collectOpsEstimate(rows);
+    const note = $("#estimate-note", form).value.trim();
+    errorBox.classList.remove("show");
+    errorBox.textContent = "";
+    if (result.error) {
+      errorBox.textContent = result.error;
+      errorBox.classList.add("show");
+      return;
+    }
+    if (note.length < 3) {
+      errorBox.textContent = "Add a short note for the customer.";
+      errorBox.classList.add("show");
+      return;
+    }
+    button.disabled = true;
+    button.textContent = "Verifying…";
+    try {
+      const data = await api(`/api/ops/claims/${encodeURIComponent(state.selected)}/estimate`, {
+        method: "POST",
+        body: JSON.stringify({ items: result.items, note }),
+      });
+      state.detail = data;
+      state.loadingDetail = false;
+      renderDetail();
+      toast(data.status_changed
+        ? `Estimate verified — claim moved to ${(data.claim.status_label || data.new_recommendation).toLowerCase()}.`
+        : "Estimate verified — the engine recommendation was recalculated.");
+      loadQueue();
+    } catch (error) {
+      errorBox.textContent = error.message;
+      errorBox.classList.add("show");
+      button.disabled = false;
+      button.textContent = "Verify & recalculate";
+    }
   }
 
   function bindBack() {
@@ -911,6 +1120,10 @@
   });
   $("#sort").addEventListener("change", (event) => {
     state.sort = event.target.value;
+    renderQueue();
+  });
+  $("#priority-filter").addEventListener("change", (event) => {
+    state.priority = event.target.value;
     renderQueue();
   });
   $("#tabs").addEventListener("click", (event) => {

@@ -110,13 +110,22 @@ def seed_claims(conn):
     data = load_json("seed_claims.json")
     count = 0
     for claim in data.get("claims", []):
+        estimate_lines = [
+            line for line in claim.get("estimate", []) if isinstance(line, dict)
+        ]
+        estimate_total = (
+            sum(int(line.get("amount_inr", 0)) for line in estimate_lines)
+            if estimate_lines else None
+        )
+        estimate_status = "verified" if estimate_lines else "none"
         conn.execute(
             """
             INSERT INTO claims (claim_id, policy_no, claim_type, incident_date, reported_at,
                                 garage_id, description, declarations, documents_submitted,
-                                estimate, status, status_updated_at, reminders_sent,
+                                estimate, estimate_total_inr, estimate_source, estimate_status,
+                                status, status_updated_at, reminders_sent,
                                 last_reminder_at, approved_amount_inr)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'seed', ?, ?, ?, ?, ?, ?)
             ON CONFLICT(claim_id) DO UPDATE SET
                 policy_no = excluded.policy_no,
                 claim_type = excluded.claim_type,
@@ -126,7 +135,10 @@ def seed_claims(conn):
                 description = excluded.description,
                 declarations = excluded.declarations,
                 documents_submitted = excluded.documents_submitted,
-                estimate = excluded.estimate
+                estimate = excluded.estimate,
+                estimate_total_inr = excluded.estimate_total_inr,
+                estimate_source = excluded.estimate_source,
+                estimate_status = excluded.estimate_status
             """,
             (
                 claim["claim_id"],
@@ -139,6 +151,8 @@ def seed_claims(conn):
                 json.dumps(claim.get("declarations", {})),
                 json.dumps(claim.get("documents_submitted", [])),
                 json.dumps(claim.get("estimate", [])),
+                estimate_total,
+                estimate_status,
                 claim.get("status"),
                 claim.get("status_updated_at"),
                 claim.get("reminders_sent", 0),
@@ -231,6 +245,7 @@ def clear_seeded_tables(conn):
     conn.execute("DELETE FROM notifications")
     conn.execute("DELETE FROM claim_status_events")
     conn.execute("DELETE FROM claim_photos")
+    conn.execute("DELETE FROM claim_estimate_files")
     conn.execute("DELETE FROM claims")
     conn.execute("DELETE FROM garages")
     conn.execute("DELETE FROM policies")

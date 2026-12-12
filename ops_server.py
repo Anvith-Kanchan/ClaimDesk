@@ -11,7 +11,7 @@ Usage:  python ops_server.py          -> http://127.0.0.1:3001
 import functools
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import bcrypt
 from flask import Flask, g, jsonify, redirect, request, send_from_directory, url_for
@@ -136,6 +136,120 @@ def queue_group(status):
     return "closed"
 
 
+PRIORITY_RANK = {"urgent": 0, "high": 1, "normal": 2, "low": 3}
+REVIEW_STATUSES = {"MANUAL_REVIEW", "SENIOR_REVIEW"}
+HIGH_PRIORITY_FLAGS = {
+    "HIGH_VALUE": "High-value claim",
+    "TOTAL_LOSS_CANDIDATE": "Possible total-loss claim",
+    "DUPLICATE_SUSPECTED": "Possible duplicate claim",
+}
+
+
+def claim_priority(claim, now=None):
+    """Return a queue priority and its reason without changing claim state."""
+    claim = dict(claim)
+    status = str(claim.get("status") or "")
+    if status in APPROVED or status in CLOSED:
+        return {
+            "priority": "low",
+            "priority_reason": "Approved or closed; no active action is due.",
+        }
+
+    now = engine.parse_datetime(now) or engine.now_ist()
+    updated_at = (
+        engine.parse_datetime(claim.get("status_updated_at"))
+        or engine.parse_datetime(claim.get("reported_at"))
+    )
+    waiting = now - updated_at if updated_at is not None else None
+
+    if (
+        status in REVIEW_STATUSES
+        and waiting is not None
+        and waiting > timedelta(hours=engine.SLA_BREACH_HOURS)
+    ):
+        return {
+            "priority": "urgent",
+            "priority_reason": (
+                f"Review has exceeded the {engine.SLA_BREACH_HOURS}-hour SLA."
+            ),
+        }
+
+    try:
+        reminders_sent = max(0, int(claim.get("reminders_sent") or 0))
+    except (TypeError, ValueError):
+        reminders_sent = 0
+
+    if (
+        status == "DOCS_PENDING"
+        and waiting is not None
+        and reminders_sent >= engine.MAX_REMINDERS
+    ):
+        close_window = (
+            timedelta(days=engine.AUTO_CLOSE_DAYS)
+            - timedelta(hours=engine.REMINDER_INTERVAL_HOURS)
+        )
+        if waiting >= close_window:
+            if waiting >= timedelta(days=engine.AUTO_CLOSE_DAYS):
+                close_reason = (
+                    f"the {engine.AUTO_CLOSE_DAYS}-day auto-close point has passed"
+                )
+            else:
+                close_reason = (
+                    "the auto-close point is within "
+                    f"{engine.REMINDER_INTERVAL_HOURS // 24} days"
+                )
+            return {
+                "priority": "urgent",
+                "priority_reason": (
+                    f"Required documents are missing; {close_reason}."
+                ),
+            }
+
+    try:
+        flags = claim.get("flags") or []
+        if isinstance(flags, str):
+            flags = json.loads(flags)
+        flags = set(flags) if isinstance(flags, list) else set()
+    except (TypeError, ValueError):
+        flags = set()
+
+    high_reasons = []
+    if status == "SENIOR_REVIEW":
+        high_reasons.append("Senior review needed")
+    high_reasons.extend(
+        reason for flag, reason in HIGH_PRIORITY_FLAGS.items() if flag in flags
+    )
+    if high_reasons:
+        return {
+            "priority": "high",
+            "priority_reason": "; ".join(high_reasons) + ".",
+        }
+
+    reason = (
+        "Open claim; waiting time is unavailable."
+        if waiting is None
+        else "Open claim with no higher-priority trigger."
+    )
+    return {"priority": "normal", "priority_reason": reason}
+
+
+def queue_priority_sort_key(claim):
+    """Sort higher priorities first, then longest-waiting with stable ties."""
+    updated_at = (
+        engine.parse_datetime(claim.get("status_updated_at"))
+        or engine.parse_datetime(claim.get("reported_at"))
+    )
+    reported_at = engine.parse_datetime(claim.get("reported_at"))
+    return (
+        PRIORITY_RANK.get(claim.get("priority"), PRIORITY_RANK["normal"]),
+        updated_at is None,
+        updated_at or datetime.max,
+        reported_at is None,
+        reported_at or datetime.max,
+        str(claim.get("claim_id") or ""),
+    )
+
+
 def claim_row(conn, claim_id):
     return conn.execute(
         "SELECT c.*, g.name AS garage_name, g.city AS garage_city, "
@@ -185,6 +299,7 @@ def detail_payload(conn, claim):
         {"status": status, "label": label}
         for status, label in TRANSITIONS.get(claim["status"], [])
     ]
+    estimate_file = backend.latest_estimate_file(conn, claim["claim_id"])
 
     flags = json.loads(claim["flags"] or "[]")
     breakdown = json.loads(claim["payable_breakdown"] or "null")
@@ -251,6 +366,12 @@ def detail_payload(conn, claim):
         ],
         "declarations": declarations,
         "estimate": estimate,
+        "estimate_file": backend.estimate_file_out(
+            estimate_file,
+            f"/api/ops/claims/{claim['claim_id']}/estimate",
+        ),
+        "can_verify_estimate": claim["status"] not in CLOSED
+            and str(claim["claim_type"] or "").strip().lower() != "theft",
         "timeline": timeline,
         "timeline_source": timeline_source,
         "allowed_transitions": transitions,
@@ -265,6 +386,13 @@ def ops_portal():
     if current_ops() is None:
         return redirect(url_for("login_page"))
     return send_from_directory(OPS_DIR, "index.html")
+
+
+@app.get("/queue_logic.js")
+def queue_logic_asset():
+    return send_from_directory(
+        OPS_DIR, "queue_logic.js", mimetype="application/javascript"
+    )
 
 
 @app.get("/login")
@@ -353,6 +481,7 @@ def queue():
         }
 
     items = []
+    priority_now = engine.now_ist()
     counts = {"all": 0, "needs_action": 0, "approved": 0, "closed": 0}
     for claim in claims:
         item = backend.serialize_claim(claim, policy_map)
@@ -361,10 +490,12 @@ def queue():
         item["group"] = queue_group(claim["status"])
         item["missing_count"] = len(item["missing_documents"])
         item["photo_count"] = photo_counts.get(claim["claim_id"], 0)
+        item.update(claim_priority(claim, priority_now))
         counts["all"] += 1
         counts[item["group"]] += 1
         items.append(item)
 
+    items.sort(key=queue_priority_sort_key)
     return jsonify({"claims": items, "counts": counts})
 
 
@@ -396,6 +527,107 @@ def ops_claim_photo(claim_id, photo_id):
         mimetype=row["content_type"],
         max_age=0,
     )
+
+
+@app.get("/api/ops/claims/<claim_id>/estimate/<int:file_id>")
+@require_ops
+def ops_claim_estimate(claim_id, file_id):
+    """Serve the customer's uploaded written estimate to claims staff."""
+    with backend.db() as conn:
+        row = conn.execute(
+            "SELECT * FROM claim_estimate_files WHERE claim_id = ? AND id = ?",
+            (claim_id, file_id),
+        ).fetchone()
+    if row is None:
+        return jsonify({"error": "Estimate file not found."}), 404
+    return send_from_directory(
+        os.path.join(backend.UPLOAD_DIR, row["claim_id"], "estimates"),
+        row["stored_name"],
+        mimetype=row["content_type"],
+        max_age=0,
+    )
+
+
+@app.post("/api/ops/claims/<claim_id>/estimate")
+@require_ops
+def verify_estimate(claim_id):
+    """Replace an uploaded/total estimate with verified itemised lines.
+
+    The engine then recomputes the recommendation. The operational status only
+    moves while the claim is still waiting on the engine (SUBMITTED or
+    DOCS_PENDING); an adjuster's later status is never overwritten.
+    """
+    body = json_body()
+    items = body.get("items")
+    if not isinstance(items, list) or not items:
+        return jsonify({"error": "Add at least one itemised estimate line."}), 400
+    clean = []
+    total = 0
+    for line in items[:100]:
+        if not isinstance(line, dict):
+            return jsonify({"error": "Each estimate line needs an item, part type and amount."}), 400
+        item = str(line.get("item", "")).strip()
+        part_type = str(line.get("part_type", "")).strip().lower()
+        try:
+            amount = int(line.get("amount_inr"))
+        except (TypeError, ValueError):
+            amount = 0
+        if not item or len(item) > 120:
+            return jsonify({"error": "Each estimate line needs a short item name."}), 400
+        if part_type not in backend.ALLOWED_PART_TYPES:
+            return jsonify({"error": "Choose a valid part type for every line."}), 400
+        if amount <= 0 or amount > 50_000_000:
+            return jsonify({"error": "Each amount must be a whole rupee value above zero."}), 400
+        total += amount
+        clean.append({"item": item, "part_type": part_type, "amount_inr": amount})
+    if total > 100_000_000:
+        return jsonify({"error": "That estimate total looks too high."}), 400
+
+    note = str(body.get("note", "")).strip() or "Estimate verified and itemised."
+    if len(note) < 3 or len(note) > 280:
+        return jsonify({"error": "Keep the customer note between 3 and 280 characters."}), 400
+
+    with backend.db() as conn:
+        claim = claim_row(conn, claim_id)
+        if claim is None:
+            return jsonify({"error": "Claim not found."}), 404
+        if claim["status"] in CLOSED:
+            return jsonify({"error": "This claim is closed, so its estimate can no longer change."}), 400
+        if (str(claim["claim_type"] or "").strip().lower() != "theft"
+                and any(line["part_type"] == "total" for line in clean)):
+            return jsonify({
+                "error": "Choose an actual part type for each line; a single total cannot be depreciated."
+            }), 400
+
+        submitted = json.loads(claim["documents_submitted"] or "[]")
+        if "REPAIR_ESTIMATE" not in submitted:
+            submitted.append("REPAIR_ESTIMATE")
+        verified_at = engine.iso_ts(engine.now_ist())
+        source = claim["estimate_source"] or "ops"
+        if source == "seed":
+            source = "ops"
+        conn.execute(
+            "UPDATE claims SET estimate = ?, estimate_total_inr = ?, "
+            "estimate_status = 'verified', estimate_source = ?, "
+            "estimate_verified_at = ?, estimate_verified_by = ?, "
+            "documents_submitted = ? WHERE claim_id = ?",
+            (
+                json.dumps(clean), total, source, verified_at,
+                g.ops_user["name"], json.dumps(submitted), claim_id,
+            ),
+        )
+        result, changed = backend.refresh_decision(
+            conn, claim_id, note=note,
+            actor_user_id=g.ops_user["id"], actor_name=g.ops_user["name"],
+            notify=True,
+        )
+        claim = claim_row(conn, claim_id)
+        payload = detail_payload(conn, claim)
+
+    payload["ok"] = True
+    payload["status_changed"] = bool(changed)
+    payload["new_recommendation"] = result["status"] if result else None
+    return jsonify(payload)
 
 
 @app.post("/api/ops/claims/<claim_id>/status")

@@ -236,6 +236,7 @@
   .doc-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 11px; border-radius: 9px; background: #f8fafc; font-size: .86rem; }
   .doc-line .status-ok { color: var(--good); font-weight: 700; font-size: .76rem; }
   .doc-line .status-missing { color: var(--warn); font-weight: 700; font-size: .76rem; }
+  .doc-line .status-warn { color: var(--warn); font-weight: 700; font-size: .76rem; }
   .doc-line .status-na { color: var(--muted); font-size: .76rem; }
   .doc-line.required-missing { background: var(--warn-bg); }
   .kv { display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; font-size: .88rem; }
@@ -355,6 +356,18 @@
     font-size: .9rem; color: var(--muted);
   }
   .estimate-total strong { font-size: 1.15rem; color: var(--ink); }
+  .choice-text { color: var(--muted); font-size: .79rem; line-height: 1.4; }
+  .estimate-panel {
+    border: 1px solid var(--line); border-radius: 12px; padding: 16px;
+    background: #fbfdff; margin-top: 4px;
+  }
+  .estimate-panel h3 { margin: 0 0 8px; font-size: 1rem; }
+  .estimate-panel label { display: grid; gap: 6px; font-weight: 600; font-size: .86rem; }
+  .estimate-panel input[type="number"] {
+    padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px;
+    font: inherit; max-width: 260px;
+  }
+  .estimate-panel .hint { color: var(--muted); font-size: .78rem; margin: 8px 0 0; line-height: 1.45; }
   .wizard-nav { display: flex; justify-content: space-between; gap: 12px; margin-top: 18px; }
   .review-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 22px; }
   @media (max-width: 620px) { .review-grid { grid-template-columns: 1fr; } }
@@ -549,11 +562,53 @@
         </section>
 
         <section class="wizard-step hidden" data-step="4">
-          <h2>What's the repair estimate?</h2>
-          <p class="step-sub">Add each item your garage quoted, with its part type and amount.</p>
-          <div id="estimate-rows"></div>
-          <button type="button" id="add-estimate-row" class="secondary">+ Add line</button>
-          <div class="estimate-total">Total estimate <strong id="estimate-total">₹0</strong></div>
+          <h2>What do you know about the repair cost?</h2>
+          <p class="step-sub">You don't need to price parts or know depreciation. Pick whichever is true for you.</p>
+          <div id="estimate-modes" class="choice-grid">
+            <label class="choice">
+              <input type="radio" name="estimate-mode" value="upload">
+              <span class="choice-body">
+                <span class="choice-title">Upload my garage's written estimate</span>
+                <span class="choice-text">A photo or PDF of the quote. We'll verify it with you.</span>
+              </span>
+            </label>
+            <label class="choice">
+              <input type="radio" name="estimate-mode" value="total">
+              <span class="choice-body">
+                <span class="choice-title">I only know the total</span>
+                <span class="choice-text">Enter one amount. An assessor will ask for the itemised quote.</span>
+              </span>
+            </label>
+            <label class="choice">
+              <input type="radio" name="estimate-mode" value="none" checked>
+              <span class="choice-body">
+                <span class="choice-title">I don't have it yet</span>
+                <span class="choice-text">File the claim now and add the estimate when your garage sends it.</span>
+              </span>
+            </label>
+          </div>
+
+          <div id="estimate-upload-panel" class="estimate-panel hidden">
+            <h3>Written estimate</h3>
+            <input type="file" id="estimate-file-input" accept=".pdf,application/pdf,image/jpeg,image/png,image/webp">
+            <p id="estimate-file-name" class="hint">No file chosen yet.</p>
+            <p class="hint">PDF or a clear photo, up to 8 MB. We mark it “verification pending” until our team checks it.</p>
+            <p id="estimate-file-error" class="message error hidden" role="alert"></p>
+          </div>
+
+          <div id="estimate-total-panel" class="estimate-panel hidden">
+            <h3>Total repair amount</h3>
+            <label>Amount in rupees
+              <input id="estimate-total-input" type="number" min="1" step="1" inputmode="numeric"
+                placeholder="e.g. 42000">
+            </label>
+            <p class="hint">We can't split one total by part type, so an assessor will review this claim and ask for the itemised estimate.</p>
+          </div>
+
+          <div id="estimate-none-panel" class="estimate-panel">
+            <h3>No estimate yet</h3>
+            <p class="hint">That's fine. We'll mark the claim as needing your garage's written estimate and show no payout until it arrives.</p>
+          </div>
         </section>
 
         <section class="wizard-step hidden" data-step="5">
@@ -827,6 +882,8 @@
   let verifiedPolicy = null;
   let claimPhotos = [];
   let photoPreviewUrls = [];
+  let estimateMode = "none";
+  let estimateFile = null;
 
   const PHOTO_LIMIT = 6;
   const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
@@ -931,7 +988,11 @@
   function renderDocuments() {
     const type = selectedType();
     const required = new Set((claimOptions.required_documents || {})[type] || []);
-    $("#document-list").innerHTML = claimOptions.documents.map((doc) => `
+    // The repair estimate is chosen in step 4 (upload, total or none), so it is
+    // deliberately not a tick-box here.
+    $("#document-list").innerHTML = claimOptions.documents
+      .filter((doc) => doc.code !== "REPAIR_ESTIMATE")
+      .map((doc) => `
       <label class="doc">
         <input type="checkbox" value="${esc(doc.code)}">
         <span>${esc(doc.label)}${required.has(doc.code) ? ' <em class="req">required</em>' : ""}</span>
@@ -1011,51 +1072,107 @@
     return data;
   }
 
+  async function uploadClaimEstimate(claimId, file) {
+    const body = new FormData();
+    body.append("estimate", file);
+    const response = await fetch(
+      `${API_BASE}/api/customer/claims/${encodeURIComponent(claimId)}/estimate`,
+      { method: "POST", credentials: "include", body }
+    );
+    let data = {};
+    try { data = await response.json(); } catch (_) { /* empty body */ }
+    if (response.status === 401) {
+      showAuth();
+      throw new Error("Please sign in to continue.");
+    }
+    if (!response.ok) throw new Error(data.error || "Estimate upload failed.");
+    return data;
+  }
+
   function renderCauses() {
     $("#cause-select").innerHTML = claimOptions.causes.map((cause) =>
       `<option value="${esc(cause.value)}">${esc(cause.label)}</option>`).join("");
   }
 
-  function addEstimateRow(prefill = {}) {
-    const row = document.createElement("div");
-    row.className = "estimate-row";
-    row.innerHTML = `
-      <input class="est-item" placeholder="Item (e.g. Rear bumper)" maxlength="120" value="${esc(prefill.item || "")}">
-      <select class="est-part">${claimOptions.part_types.map((part) =>
-        `<option value="${esc(part.value)}"${prefill.part_type === part.value ? " selected" : ""}>${esc(part.label)}</option>`).join("")}</select>
-      <input class="est-amount" type="number" min="1" step="1" placeholder="Amount (₹)" value="${prefill.amount_inr || ""}">
-      <button type="button" class="row-remove" title="Remove line">×</button>`;
-    row.querySelector(".row-remove").addEventListener("click", () => {
-      row.remove();
-      updateEstimateTotal();
+  const ESTIMATE_MAX_BYTES = 8 * 1024 * 1024;
+  const ESTIMATE_ACCEPT = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
+
+  function setEstimateMode(mode) {
+    estimateMode = mode || "none";
+    document.querySelectorAll('input[name="estimate-mode"]').forEach((el) => {
+      el.checked = el.value === estimateMode;
     });
-    row.querySelector(".est-amount").addEventListener("input", updateEstimateTotal);
-    $("#estimate-rows").appendChild(row);
+    $("#estimate-upload-panel").classList.toggle("hidden", estimateMode !== "upload");
+    $("#estimate-total-panel").classList.toggle("hidden", estimateMode !== "total");
+    $("#estimate-none-panel").classList.toggle("hidden", estimateMode !== "none");
   }
 
-  function updateEstimateTotal() {
-    const total = [...document.querySelectorAll(".est-amount")]
-      .map((el) => Number(el.value) || 0)
-      .reduce((sum, value) => sum + value, 0);
-    $("#estimate-total").textContent = money(total);
-  }
-
-  function collectEstimate() {
-    const items = [];
-    for (const row of document.querySelectorAll(".estimate-row")) {
-      const item = row.querySelector(".est-item").value.trim();
-      const partType = row.querySelector(".est-part").value;
-      const amountRaw = row.querySelector(".est-amount").value.trim();
-      if (!item && !amountRaw) continue;
-      if (!item) return { error: "Every estimate line needs an item name." };
-      const amount = Number(amountRaw);
-      if (!Number.isInteger(amount) || amount <= 0) {
-        return { error: "Every estimate amount must be a whole rupee value above zero." };
-      }
-      items.push({ item, part_type: partType, amount_inr: amount });
+  function estimateFileError(file) {
+    if (!file) return "Choose the written estimate file from your garage.";
+    const type = (file.type || "").toLowerCase();
+    if (type && !ESTIMATE_ACCEPT.includes(type)) {
+      return `${file.name} is not a PDF, JPG, PNG or WebP file.`;
     }
-    return { items };
+    if (file.size > ESTIMATE_MAX_BYTES) {
+      return `${file.name} is larger than 8 MB.`;
+    }
+    return null;
   }
+
+  function setEstimateFileError(text) {
+    const box = $("#estimate-file-error");
+    box.textContent = text || "";
+    box.classList.toggle("hidden", !text);
+  }
+
+  function collectEstimateChoice() {
+    if (estimateMode === "upload") {
+      const error = estimateFileError(estimateFile);
+      if (error) return { error };
+      return { mode: "upload", file: estimateFile };
+    }
+    if (estimateMode === "total") {
+      const amount = Number($("#estimate-total-input").value);
+      if (!Number.isInteger(amount) || amount <= 0) {
+        return { error: "Enter the total repair amount as a whole rupee value above zero." };
+      }
+      return { mode: "total", total: amount };
+    }
+    return { mode: "none" };
+  }
+
+  function estimateChoiceLabel() {
+    if (estimateMode === "upload") {
+      return estimateFile
+        ? `Written estimate attached: ${esc(estimateFile.name)} — verification pending.`
+        : "Written estimate selected — choose a file before continuing.";
+    }
+    if (estimateMode === "total") {
+      const amount = Number($("#estimate-total-input").value);
+      return Number.isFinite(amount) && amount > 0
+        ? `Total repair amount: ${money(amount)} — an assessor will ask for the itemised estimate.`
+        : "Total repair amount — enter an amount before continuing.";
+    }
+    return "No estimate yet — the claim will be filed and the estimate can be added later.";
+  }
+
+  document.querySelectorAll('input[name="estimate-mode"]').forEach((el) => {
+    el.addEventListener("change", () => setEstimateMode(el.value));
+  });
+  $("#estimate-file-input").addEventListener("change", (event) => {
+    const file = event.target.files[0] || null;
+    const error = file ? estimateFileError(file) : "";
+    if (error) {
+      estimateFile = null;
+      event.target.value = "";
+      $("#estimate-file-name").textContent = "No file chosen yet.";
+      setEstimateFileError(error);
+      return;
+    }
+    estimateFile = file;
+    $("#estimate-file-name").textContent = file ? `Selected: ${file.name}` : "No file chosen yet.";
+    setEstimateFileError("");
+  });
 
   function validateStep(step) {
     if (step === 1) {
@@ -1075,9 +1192,8 @@
       if (!$("#cause-select").value) return "Choose the cause of the incident.";
     }
     if (step === 4) {
-      const result = collectEstimate();
+      const result = collectEstimateChoice();
       if (result.error) return result.error;
-      if (!result.items.length) return "Add at least one estimate line.";
     }
     return null;
   }
@@ -1089,8 +1205,7 @@
     const garage = claimOptions.garages.find((item) => item.garage_id === $("#garage-select").value) || {};
     const documents = [...document.querySelectorAll("#document-list input:checked")]
       .map((el) => (claimOptions.documents.find((doc) => doc.code === el.value) || {}).label || el.value);
-    const lines = collectEstimate().items || [];
-    const total = lines.reduce((sum, line) => sum + line.amount_inr, 0);
+    const estimateSummary = estimateChoiceLabel();
     const yesNo = (value) => value ? "Yes" : "No";
     const causeLabel = (claimOptions.causes.find((cause) => cause.value === $("#cause-select").value) || {}).label || "";
 
@@ -1120,14 +1235,7 @@
         </div>
       </div>
       <h3>Repair estimate</h3>
-      <div class="review-estimate">
-        ${lines.map((line) => `
-          <div class="review-line">
-            <span>${esc(line.item)} <small>· ${esc(line.part_type)}</small></span>
-            <strong>${money(line.amount_inr)}</strong>
-          </div>`).join("")}
-      </div>
-      <div class="estimate-total">Total estimate <strong>${money(total)}</strong></div>`;
+      <div class="review-block"><p>${estimateSummary}</p></div>`;
   }
 
   async function openClaimWizard() {
@@ -1147,9 +1255,12 @@
     $("#decl-licence").checked = true;
     $("#decl-alcohol").checked = false;
     $("#decl-commercial").checked = false;
-    $("#estimate-rows").innerHTML = "";
-    addEstimateRow();
-    updateEstimateTotal();
+    estimateFile = null;
+    $("#estimate-file-input").value = "";
+    $("#estimate-file-name").textContent = "No file chosen yet.";
+    $("#estimate-total-input").value = "";
+    setEstimateFileError("");
+    setEstimateMode("none");
     renderCauses();
     renderStepOne();
     renderGarageOptions();
@@ -1170,9 +1281,9 @@
   }
 
   async function submitClaim() {
-    const result = collectEstimate();
-    if (result.error || !result.items.length) {
-      wizardError(result.error || "Add at least one estimate line.");
+    const choice = collectEstimateChoice();
+    if (choice.error) {
+      wizardError(choice.error);
       return;
     }
     const payload = {
@@ -1192,8 +1303,10 @@
         ...[...document.querySelectorAll("#document-list input:checked")].map((el) => el.value),
         ...(claimPhotos.length ? ["PHOTOS"] : []),
       ])],
-      estimate: result.items,
+      estimate_mode: choice.mode,
+      estimate: [],
     };
+    if (choice.mode === "total") payload.estimate_total_inr = choice.total;
     const button = $("#wizard-next");
     button.disabled = true;
     button.textContent = "Submitting…";
@@ -1204,6 +1317,7 @@
         body: JSON.stringify(payload),
       });
       let photoWarning = "";
+      let estimateWarning = "";
       if (claimPhotos.length) {
         button.textContent = "Uploading photos…";
         try {
@@ -1212,11 +1326,26 @@
           photoWarning = error.message;
         }
       }
+      if (choice.mode === "upload") {
+        button.textContent = "Uploading estimate…";
+        try {
+          await uploadClaimEstimate(data.claim.claim_id, choice.file);
+          const refreshed = await api(
+            `/api/customer/claims/${encodeURIComponent(data.claim.claim_id)}`
+          );
+          data.claim = refreshed.claim;
+        } catch (error) {
+          estimateWarning = error.message;
+        }
+      }
       claimPhotos = [];
       renderPhotoPreviews();
       showClaimSuccess(data.claim);
       if (photoWarning) {
         showToast(`Claim filed, but the photos were not uploaded: ${photoWarning}`);
+      }
+      if (estimateWarning) {
+        showToast(`Claim filed, but the estimate was not uploaded: ${estimateWarning}`);
       }
     } catch (error) {
       wizardError(error.message);
@@ -1233,8 +1362,11 @@
     trackView.classList.add("hidden");
     $("#success-claim-id").textContent = claim.claim_id;
     $("#success-status").textContent = claim.status_label;
-    $("#success-total").textContent = money(claim.estimate_total_inr);
-    $("#success-payout").textContent = claim.estimated_payable_inr != null && claim.status !== "REJECT_RECOMMENDED"
+    const estimateTotal = Number(claim.estimate_total_inr || 0);
+    $("#success-total").textContent = estimateTotal > 0 ? money(estimateTotal) : "Pending";
+    $("#success-payout").textContent = claim.estimate_usable
+      && claim.estimated_payable_inr != null
+      && claim.status !== "REJECT_RECOMMENDED"
       ? money(claim.estimated_payable_inr) : "—";
     const successSub = $("#success-sub");
     if (successSub) {
@@ -1247,6 +1379,11 @@
         REJECT_RECOMMENDED: "We've received your claim. Our team is making a final decision.",
       };
       successSub.textContent = messages[claim.status] || "We've received your claim. Here's what happens next.";
+      if (claim.status === "DOCS_PENDING" && claim.estimate_status === "uploaded") {
+        successSub.textContent = "We've received your garage's estimate. Our team will verify it before the review continues.";
+      } else if (claim.status === "DOCS_PENDING" && claim.estimate_status === "none") {
+        successSub.textContent = "Your claim is filed. Add your garage's written estimate when you have it — you don't need to price the parts yourself.";
+      }
     }
     $("#success-next").textContent = claim.next_action;
     $("#success-view-claim").dataset.claimId = claim.claim_id;
@@ -1295,6 +1432,14 @@
           <span class="status-na">${doc.submitted ? "Sent" : "Not required"}</span>
         </div>`;
       }
+      if (doc.estimate_pending) {
+        const label = claim.estimate_status === "uploaded"
+          ? "Verification pending" : "Itemisation needed";
+        return `<div class="doc-line pending">
+          <span>${esc(doc.label)}</span>
+          <span class="status-warn">${label}</span>
+        </div>`;
+      }
       return `<div class="doc-line${doc.submitted ? "" : " required-missing"}">
         <span>${esc(doc.label)}</span>
         <span class="${doc.submitted ? "status-ok" : "status-missing"}">${doc.submitted ? "Received" : "Needed"}</span>
@@ -1306,6 +1451,12 @@
         <span>${esc(line.item)} <small>· ${esc(line.part_type)}</small></span>
         <strong>${money(line.amount_inr)}</strong>
       </div>`).join("");
+
+    const estimateState = claim.estimate_status || "none";
+    const estimateFile = data.estimate_file;
+    const estimateFileLink = estimateFile
+      ? `<p style="margin:8px 0 0"><a href="${API_BASE}${esc(estimateFile.url)}" target="_blank" rel="noopener">View uploaded estimate (${esc(estimateFile.name)})</a></p>`
+      : "";
 
     const cause = (data.declarations || {}).cause;
     const yesNo = (value) => value ? "Yes" : "No";
@@ -1320,7 +1471,8 @@
     // A rejection is only a recommendation until staff decide; showing a ₹0
     // "estimate" would pre-empt that decision. The same applies when the
     // engine's stored recommendation (including a backfilled one) is reject.
-    const showPayout = payout != null
+    const showPayout = claim.estimate_usable
+      && payout != null
       && claim.status !== "REJECT_RECOMMENDED"
       && claim.engine_status !== "REJECT_RECOMMENDED";
     let payoutRows = "";
@@ -1368,6 +1520,14 @@
         <span class="hint">Add JPG, PNG or WebP damage photos, up to 5 MB each
           (max ${esc(String(data.photo_limit || PHOTO_LIMIT))} per claim).</span>
         <div id="track-photo-error" class="message error hidden" role="alert"></div>
+      </div>` : "";
+
+    const estimateUploader = data.can_upload_estimate && estimateState !== "verified" ? `
+      <div class="photo-add">
+        <input type="file" id="track-estimate-input" accept=".pdf,application/pdf,image/jpeg,image/png,image/webp">
+        <span class="hint">Upload your garage's written estimate (PDF or photo, up to 8 MB).
+          We'll verify it and itemise the repair before calculating a payout.</span>
+        <div id="track-estimate-error" class="message error hidden" role="alert"></div>
       </div>` : "";
 
     $("#track-body").innerHTML = `
@@ -1430,9 +1590,21 @@
               <dt>Incident</dt><dd>${esc(fmtDate(claim.incident_date))}</dd>
               <dt>Reported</dt><dd>${esc(fmtDateTime(claim.reported_at))}</dd>
             </dl>
-            <h2 style="margin-top:20px">Repair estimate</h2>
-            <div class="track-estimate">${estimate}</div>
-            <div class="estimate-total">Total <strong>${money(claim.estimate_total_inr)}</strong></div>
+            <h2 style="margin-top:20px">Repair estimate
+              <span class="badge tone-${estimateState === "verified" ? "good" : (estimateState === "none" ? "muted" : "warn")}">${esc(claim.estimate_status_label || "Not provided")}</span>
+            </h2>
+            ${estimateState === "verified" && estimate
+              ? `<div class="track-estimate">${estimate}</div>
+                 <div class="estimate-total">Total <strong>${money(claim.estimate_total_inr)}</strong></div>`
+              : claim.claim_type === "theft" && estimateState !== "verified"
+                ? `<p class="photo-empty">Theft claims are settled on your vehicle's insured value (IDV). A repair estimate is not needed for this claim.</p>`
+              : estimateState === "total_only"
+                ? `<p class="photo-empty">You entered a total of <strong>${money(claim.estimate_total_inr)}</strong>. We need your garage's itemised estimate before depreciation and the final payout can be worked out.</p>`
+                : estimateState === "uploaded"
+                  ? `<p class="photo-empty">Your written estimate is uploaded and waiting for our team to verify the line items.</p>`
+                  : `<p class="photo-empty">No repair estimate yet. Upload your garage's written estimate when you have it — you don't need to price the parts yourself.</p>`}
+            ${estimateFileLink}
+            ${estimateUploader}
             ${claim.approved_amount_inr != null ? `<div class="estimate-total">Approved <strong>${money(claim.approved_amount_inr)}</strong></div>` : ""}
           </section>
 
@@ -1470,6 +1642,34 @@
           showToast("Photos uploaded.");
         } catch (error) {
           photoInput.disabled = false;
+          errorBox.textContent = error.message;
+          errorBox.classList.remove("hidden");
+        }
+      });
+    }
+
+    const estimateInput = $("#track-estimate-input");
+    if (estimateInput) {
+      estimateInput.addEventListener("change", async (event) => {
+        const file = event.target.files[0] || null;
+        const errorBox = $("#track-estimate-error");
+        errorBox.classList.add("hidden");
+        errorBox.textContent = "";
+        if (!file) return;
+        const error = estimateFileError(file);
+        if (error) {
+          event.target.value = "";
+          errorBox.textContent = error;
+          errorBox.classList.remove("hidden");
+          return;
+        }
+        estimateInput.disabled = true;
+        try {
+          await uploadClaimEstimate(claim.claim_id, file);
+          await openClaimTracking(claim.claim_id);
+          showToast("Estimate uploaded — verification pending.");
+        } catch (error) {
+          estimateInput.disabled = false;
           errorBox.textContent = error.message;
           errorBox.classList.remove("hidden");
         }
@@ -1559,7 +1759,6 @@
     await submitClaim();
   });
 
-  $("#add-estimate-row").addEventListener("click", () => addEstimateRow());
   $("#success-back").addEventListener("click", async () => {
     try { await loadDashboard(); } catch (_) { showAuth(); }
   });

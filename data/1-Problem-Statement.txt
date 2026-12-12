@@ -1,0 +1,299 @@
+ACKO AI-led Buildathon, 12 Dec 2026 
+ClaimDesk: build the claims experience for car 
+insurance, from first click to automation to agent 
+Everything in this pack is synthetic: the policies, customers, garages and claims. Treat today 
+as 12 Dec 2026. 
+1. The problem 
+A car accident is a bad day. Filing the insurance claim often makes it worse. Customers fill in 
+long forms, don't know which documents to send, chase updates on the phone, and find out late 
+that the payout is smaller than they expected. 
+The claims team inside the insurer has the opposite problem. Hundreds of claims arrive every 
+day, most of them simple. They're triaged by hand, documents are chased by hand, and small 
+claims wait in the same queue as complex ones. 
+Your job: build ClaimDesk, a claims product that serves both sides. It's built in three levels, 
+and each level builds on the one before. 
+Level Weight You build What it shows us 
+  
+1. Ship the app 50% A customer flow for 
+filing and tracking a 
+claim, an ops desk for 
+the claims team, a 
+backend and a 
+database 
+Taste and end-to-end 
+building. Is this a 
+product people would 
+want to use? 
+2. Automate the 
+boring stuff 
+30% A triage engine, 
+payout calculator, 
+notifications and SLA 
+job that follow the ops 
+playbook 
+Correctness. Is it 
+correct on claims 
+you've never seen, 
+and can someone see 
+why it did what it did? 
+3. Add an agent 20% An AI agent that takes 
+on a real piece of work 
+using tools you built, 
+with a human in 
+control 
+Judgment with AI. Is 
+it useful, grounded 
+and safe? 
+We're hiring product engineers: people who build end to end, solve the real problem, have an 
+opinion and have good taste. A polished Level 1 plus a correct Level 2 beats a rushed 
+attempt at all three levels. A level only counts if the level below it works. 
+Use AI's help, not AI's brain. Use AI as much as you like, but every decision must be yours, 
+and you must be able to explain and defend it. This is central to how you're judged, so read 
+
+section 7 before you start building. 
+ 
+2. What you get (the 2-student-kit folder) 
+File What it is 
+  
+02-rules Read this first. It has three parts: the policy 
+rules (depreciation, zero-dep, deductible, 
+exclusions), the claims ops playbook 
+(documents, flags, triage, notifications, SLA), 
+and the API contract 
+data/policies.json 12 motor policies (car, IDV, dates, zero-dep, 
+NCB) 
+data/garages.json Garages, and whether each one is in the 
+network 
+data/seed_claims.json 13 existing claims in different states, to seed 
+your database 
+data/practice_claims.json 7 new claims to test your automation 
+data/practice_expected.json The expected Level 2 output for each practice 
+claim 
+check_practice.py Run python3 check_practice.py 
+http://localhost:<port> to score your API on the 
+practice claims. The judges run the same kind 
+of script on hidden claims 
+starter/server_stub.py Optional. The three API endpoints wired up 
+with placeholders, using only the Python 
+standard library. Use any stack you like 
+templates/ Product note, decision log, README 
+An LLM API key Provided by ACKO, with $20 of credit (see 
+below). Set it up with the setup instructions. 
+The judges have hidden claims and scenarios that you won't see. 
+Your AI budget: $20 for the whole day 
+● You get one API key with $20 of credit. It covers everything: OpenCode helping you 
+write code, and any LLM calls your app makes.  
+● Models available (all text only): vultr/glm-5.3-flash, vultr/glm-5.3, 
+vultr/deepseek-v4.1-flash-1017, vultr/qwen3.8-27b, vultr/qwen3.8-flash-next. Type the 
+
+names exactly as shown, including vultr/. Any other name is rejected. 
+● Calling the AI from your app: use the same key. The gateway works like the OpenAI 
+API: base URL https://lpu-hack.ackodev.com/openai, header Authorization: Bearer <your 
+key>, and a model name from the list above. Any OpenAI-compatible SDK works once 
+you set its base URL. Keep the key in an environment variable, never in your code: your 
+repo is public. 
+● Level 2 is plain code. The rules engine shouldn't call an LLM at all. That makes it 
+cheaper, faster, testable and correct. 
+3. Level 1: ship the app 
+You are building two separate apps, not one. Each runs on its own port, and both talk to the 
+same backend and database: 
+What Who uses it Runs on (example) 
+  
+Customer app The policyholder filing and 
+tracking a claim 
+http://localhost:3000 
+Ops app The claims team working the 
+queue 
+http://localhost:3001 
+Backend API + database Both apps above, and the 
+judges' check_practice.py 
+http://localhost:8000 
+So when you start your project there should be three things running. A claim filed in the 
+customer app (port 3000) must show up in the ops app (port 3001), because both read from and 
+write to the same backend (port 8000). Don't build one app with a "customer / ops" toggle, and 
+don't give each app its own database. You can choose different port numbers, but write them in 
+your README. 
+Build them with a real backend and a database (SQLite is fine), seeded from seed_claims.json. 
+3.1 Customer app (port 3000) 
+● File a claim: identify the policy (policy number plus vehicle registration), choose the claim 
+type, give the incident date and description, pick a garage, tick which documents they 
+have, and add the estimate lines (or let the garage add them). 
+● Track a claim: a clear status timeline that shows what's happening, what's needed from 
+the customer, and what happens next. 
+3.2 Ops app (port 3001) 
+● Claims queue: every claim, with the filters and sorting an ops person actually needs. 
+● Claim detail: the policy, the vehicle, the documents, the estimate and the history. Ops 
+can change the status and add a note. Every change is recorded in an audit trail. 
+3.3 Level 1 is done when 
+
+● [ ] Both apps and the backend are running on their own ports. 
+● [ ] A customer can file a claim in the customer app, and it shows up in the ops app's 
+queue. 
+● [ ] Ops can act on a claim, and the customer sees the update. 
+● [ ] Data survives a restart. 
+● [ ] A reset puts the database back to the seed data. 
+● [ ] The README explains how to run it in 3 commands or fewer. 
+This is where taste shows. Think about the person on the worst day of their month, and about 
+the ops person handling claim number 200 of the day. Copy, hierarchy, empty states, errors and 
+mobile width all count. 
+4. Level 2: automate the boring stuff 
+Implement the ops playbook (02-rules, Part B) so that a new claim is triaged automatically the 
+moment it's filed. 
+1. Document check: list the missing documents by claim type (B1). 
+2. Payout estimate: depreciation by part type and car age, the zero-dep add-on and its 
+2-claim limit, the deductible, and the IDV cap (Part A). 
+3. Flags: early claim, late intimation, suspected duplicate, total loss candidate, high value, 
+zero-dep exhausted (B2). 
+4. Triage rules R1–R8, where the first match wins. This includes the NCB advisory: when a 
+small claim would cost the customer more in lost no-claim bonus than it pays out, the 
+customer gets to decide (B3). 
+5. Notifications to an outbox (B4). Rejections are never sent automatically. 
+6. SLA job: reminders, auto-close and SLA breach alerts. It runs on a schedule and on 
+demand with a given now (B5). 
+7. The API contract (Part C), so the judges' script can test you. This is mandatory for 
+Level 2 to be scored. 
+Make the automation visible. On every claim, ops should see what the engine decided and 
+why, for example "R7: payout ₹6,750 ≤ ₹25,000, network garage → fast track". Customers 
+should see a payout estimate they can understand. Hard-coded answers will be caught: the 
+hidden claims are different from the practice ones. 
+Your Level 2 target: all 7 practice claims match practice_expected.json after a reset. 
+5. Level 3: add an agent 
+You need your PO's go-ahead to start Level 3. When Levels 1 and 2 both work, email your 
+PO. They'll check both (a quick look at your app, and check_practice.py against your API) and 
+reply with a go-ahead. Level 3 work started without it isn't scored. 
+Pick one agent. Then build it properly: grounded, tool-using, and with a human in control. 
+Option The agent Example 
+  
+3A. Claim-filing assistant 
+(customer) 
+The customer describes what 
+happened in their own words. 
+The agent asks what's 
+missing, fills in a structured 
+"Last night someone hit my 
+car's rear bumper in the 
+parking lot, policy MP-1006" 
+
+Option The agent Example 
+  
+claim, files it through your 
+own API, and tells the 
+customer what happens next 
+and which documents they still 
+need. 
+3B. Claims reviewer copilot 
+(ops) 
+For a claim in 
+MANUAL_REVIEW or 
+SENIOR_REVIEW, the agent 
+investigates using your tools 
+(get the policy, get the claim 
+history, calculate the payout, 
+check the flags), recommends 
+a decision with reasons and 
+clause references, and drafts 
+the customer message. A 
+human approves, edits or 
+rejects it. 
+"Review CL-0115 and tell me 
+what to do." 
+Must-haves for either agent: - The agent can act only through tools you expose. It can't 
+write to the database directly. - Every tool call is visible in the UI or in a log. - The agent never 
+approves money or rejects a claim on its own. - When it doesn't know something, it asks or 
+escalates. It doesn't make things up. 
+Tool calling through the provided model, or your own simple agent loop, are both fine. Choosing 
+between them is part of the design. 
+6. What you submit 
+When What What it must have 
+By 11:30 Product note One page, from the product-note 
+template: who you're building for, 
+your bet (the one thing your 
+product does better than a typical 
+claim form), a sketch of your 
+customer and ops screens, 
+what's unclear in the rules and 
+what you'll assume or ask, and 
+your plan and cuts. Save it as 
+PRODUCT_NOTE.md in your 
+public GitHub repo, push it, and 
+submit the link to that commit. 
+Don't edit it after 11:30: if your 
+thinking changes, add a timed 
+
+line to your decision log instead. 
+By 16:00 (code freeze) Public GitHub repo link A README with: (1) how to run 
+it, in 3 commands or fewer; (2) an 
+architecture diagram of the 
+customer app, the ops app, the 
+backend and the database, and 
+how they talk to each other (plus 
+the agent and its tools, if you built 
+Level 3); a hand-drawn photo, 
+Mermaid or draw.io are all fine; 
+(3) API documentation: the base 
+URL, and for every endpoint the 
+method, path, request body, 
+response and an example; (4) 
+which Level 3 option you chose. 
+By 16:00 Decision log 5–8 lines, each with the time: 
+"13:10: I chose X over Y because 
+Z." Add lines as you go, including 
+when you change course. 
+By 16:00 AI session logs Exported from OpenCode, 
+complete and unedited. We read 
+them next to your code. 
+After 16:00 Your running app Keep the customer app, the ops 
+app and the backend running, so 
+the judges can test them. 
+ 
+Submit the link to a public GitHub repo, not a zip file or a private repo. Before you submit, 
+open the link in a private/incognito browser window: if you can see your code without logging in, 
+the panel can too. Never squash, rebase or force-push: we read your commit history. 
+7. How we look at the way you work 
+Use AI's help, not AI's brain 
+Use AI as much as you like today. That's what your key is for. 
+But AI can build a working claims app on its own, so a working app alone tells us very little 
+about you. If you copy what the AI gives you, and then can't explain what a claim is, how a 
+customer actually goes through one, or why your screen looks the way it does, you didn't take 
+AI's help. You took AI's brain. 
+Use your brain to decide. Use AI to execute. Own every decision. In the demo we'll point at 
+any part of your product or your code and ask why. "The AI did it" is not an answer. 
+What thinking looks like to us: 
+
+● You understood the problem before you prompted. You read the rules. 
+● You made choices on purpose, and wrote them in your decision log. 
+● You checked what the AI gave you, and caught it when it was wrong. 
+If we can't see the thinking behind your product, and you can't back it up, it doesn't 
+matter how much you shipped. 
+What we read 
+We look at how you got there, not just what you ship: 
+● Your questions. Email your PO questions about the problem (the user, the rules, 
+anything ambiguous). Asking is never a penalty. If you don't ask, write your assumption in 
+your decision log. 
+● Your AI logs. Use AI as much as you like. We read your prompts next to your code to see 
+that you understood the problem, checked what the AI gave you, and can explain your 
+code. Submit your complete, unedited OpenCode session logs. 
+● Your agent's prompts (Level 3). We check that its answers come from your tools. 
+8. How you're scored 
+Level Points What we look at 
+  
+Level 1: ship the app 50 Does it feel like a real product 
+for customers and ops? Does 
+it work end to end? Did you 
+understand the problem 
+before building? 
+Level 2: automate 30 Correct results on hidden test 
+claims, and clear reasons for 
+every decision 
+Level 3: add an agent 20 Useful, grounded in your tools, 
+with a human in control 
+Total 100  
+Make each level work before moving on. Level 3 starts only after your PO's go-ahead. You must 
+be able to explain your own code; hard-coded test answers or undeclared outside help mean no 
+offer. 
+9. Rules 
+● Individual work. Use only the provided AI access, and declare anything else you use. 
+● In the viva, you must be able to explain how your product works and defend your 
+decisions. 
+● Ask your panel about the problem, by email. They won't debug your code. 
+● Keep your app running after you submit, so the judges can test it. 

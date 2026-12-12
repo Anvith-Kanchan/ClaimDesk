@@ -1,7 +1,7 @@
 # ClaimDesk
 
-ClaimDesk is a small motor-insurance claims app with three services that share one
-SQLite database:
+ClaimDesk is a small motor-insurance claims app with three local services. The
+backend and ops service share one SQLite database:
 
 | Service | Command | URL |
 |---|---|---|
@@ -12,6 +12,21 @@ SQLite database:
 The customer UI is a static app served on `:3000`; it calls the API on `:8000`
 with credentialed requests. The ops app is a separate Flask app on `:3001`.
 Both write to the same database at `data/claimdesk.db`.
+
+```mermaid
+flowchart LR
+  Customer["Customer browser"] -->|HTTP :3000| CustomerUI["Customer UI"]
+  CustomerUI -->|credentialed JSON and uploads| API["Backend API :8000"]
+  Staff["Claims staff browser"] -->|HTTP :3001| Ops["Ops UI and API"]
+  API -->|shared SQLite connection| DB[("data/claimdesk.db")]
+  Ops -->|shared SQLite connection| DB
+  API --> Files[("data/uploads/")]
+  Ops --> Files
+```
+
+The ops service uses the same database and shared Python helpers directly; it
+does not proxy requests through port `8000`. Uploaded photos and repair
+estimates are stored under `data/uploads/`.
 
 ## Runs on a laptop
 
@@ -135,10 +150,57 @@ LLM.
   auto-closes a DOCS_PENDING claim after 15 days and alerts the ops lead when a
   manual or senior review has waited more than 48 hours.
 
+The ops queue also has an informational priority filter. It marks a review
+urgent after the existing 48-hour SLA is breached, or a documents-pending claim
+urgent as it approaches auto-close after its reminders are used. Senior review,
+high-value, total-loss-candidate and suspected-duplicate claims are high;
+other open claims are normal; approved or closed claims are low. Each item
+includes a plain-language reason. The default order is priority first, then
+longest waiting, with missing timestamps after known ones and claim ID as a
+stable tie-break. Priority does not change claim status or the engine's
+recommendation.
+
 Ops see the winning rule, a plain reason, the flags, the payout breakdown and
 the outbox on the claim detail. Customers see an understandable payout estimate,
-the depreciation/deductible breakdown and, for an NCB advisory, the bonus at
-stake before they decide.
+the depreciation/deductible breakdown and, for an NCB advisory, the payout
+compared with the bonus at stake. The demo has no direct customer yes/no or
+withdraw action for that advisory; it asks the customer to confirm with the
+claims team.
+
+### Recommendation vs. operational status
+
+The engine's recommendation is stored separately in `claims.engine_status`; it
+never replaces the operational `claims.status`. A newly filed claim starts at
+the recommendation, but every later adjuster action remains authoritative.
+
+Startup and `seed.py` run an idempotent backfill for claims that have no stored
+decision, or a decision written before the separate recommendation column
+existed. It fills only engine-owned fields (flags, payout, rule, reason,
+breakdown and `engine_status`). It never changes an operational status, approved
+amount, status event, reminder, photo or outbox row, and re-running it is a
+no-op. Ops show the current status and the engine recommendation side by side,
+with a note when they differ.
+
+### Two-phase repair estimate
+
+Customers describe the damage, upload photos and pick a garage; they are never
+asked to price parts. In wizard step 4 they choose what they know:
+
+| Choice | Stored state | Immediate result |
+|---|---|---|
+| Upload the garage's written estimate (PDF/JPG/PNG/WebP, max 8 MB) | `uploaded` | `DOCS_PENDING` while staff verify the file |
+| Enter only the total repair amount | `total_only` | No payout; high-value/total-loss totals go to senior review, the rest to manual review |
+| No estimate yet | `none` | `DOCS_PENDING` with a clear "upload the written estimate" next action |
+
+A single total cannot be split by part type, so the engine never guesses a
+blanket depreciation for it. The itemised form is an ops/garage tool: staff open
+the uploaded file, enter the garage's lines and verify. The engine then re-runs
+the same R1–R8 pipeline with per-line depreciation, the deductible, zero-dep and
+the IDV cap. The operational status moves only while the claim is still waiting
+on the engine (`SUBMITTED` or `DOCS_PENDING`); an adjuster's later status is
+kept, and the refreshed result is stored as the recommendation. Theft remains
+IDV-based and needs no repair estimate. `/api/claims` is unchanged for the
+judges and still accepts itemised practice claims.
 
 ### API contract
 
@@ -150,6 +212,10 @@ All timestamps are IST with no timezone suffix. The backend is
 | `POST` | `/api/admin/reset` | `{}` | Resets claims, events, outbox and reference data to `seed_claims.json` (users/sessions kept). |
 | `POST` | `/api/claims` | One claim object in the shape of `data/practice_claims.json` | `{"claim_id", "status", "flags", "estimated_payable_inr", "missing_documents", "notifications"}` plus the rule and reason. |
 | `POST` | `/api/admin/run-sla` | `{"now": "2026-12-12T18:00:00"}` | `{"actions": [{"claim_id", "action": "REMINDER_SENT" \| "AUTO_CLOSED" \| "SLA_BREACH"}]}` |
+| `POST` | `/api/customer/claims/<claim_id>/estimate` | Multipart `estimate` file; customer session | `201` with the uploaded estimate state and an auth-protected file URL. |
+| `GET` | `/api/customer/claims/<claim_id>/estimate/<file_id>` | Customer session | The written estimate file. |
+| `POST` | `/api/ops/claims/<claim_id>/estimate` | `{"items": [{"item", "part_type", "amount_inr"}], "note"}`; ops session | Updated claim detail plus `status_changed` and `new_recommendation`. |
+| `GET` | `/api/ops/claims/<claim_id>/estimate/<file_id>` | Ops session | The customer's written estimate file. |
 
 Example:
 
@@ -166,8 +232,71 @@ prints one line per practice claim):
 python check_practice.py http://127.0.0.1:8000
 ```
 
+**Warning:** this checker resets claims and reference data on the target
+backend. Do not point it at the live demo database; use a scratch database and
+an isolated backend process.
+
 The expected result is **7/7**. The checker ends with a reset and a run of the
 SLA job at `2026-12-12T18:00:00`; check those actions against the SLA rules.
+
+### Complete API reference
+
+The customer API is served by `http://127.0.0.1:8000`. Customer routes marked
+**session** require the HttpOnly customer cookie set by register/login. The ops
+API is served by `http://127.0.0.1:3001`; protected ops routes require the
+separate HttpOnly staff cookie set by ops login. JSON requests use
+`Content-Type: application/json`; upload requests use `multipart/form-data`.
+Responses below show representative success shapes. Errors use JSON with an
+`error` field. The Level 2 judge endpoints above are intentionally
+unauthenticated.
+
+#### Customer API
+
+| Method and path | Request example | Success response / example |
+|---|---|---|
+| `GET /api/health` | None | `{"ok":true,"service":"claimdesk-api"}` |
+| `POST /api/customer/register` | `{"name":"Asha","email":"asha@example.com","password":"..."}` | `201 {"user":{"id":1,"name":"Asha","email":"asha@example.com"}}`; sets customer cookie |
+| `POST /api/customer/login` | `{"email":"asha@example.com","password":"..."}` | `{"user":{"id":1,"name":"Asha","email":"asha@example.com"}}`; sets customer cookie |
+| `POST /api/customer/logout` | None | `{"ok":true}`; clears customer cookie |
+| `GET /api/customer/me` (**session**) | None | `{"user":{"id":1,"name":"Asha","email":"asha@example.com"}}` |
+| `GET /api/customer/protected-check` (**session**) | None | `{"ok":true,"user_id":1}` |
+| `POST /api/customer/verify-policy` (**session**) | `{"policy_no":"MP-1001","reg_no":"KA-01-AB-1234"}` | `{"policy":{"policy_no":"MP-1001","vehicle":"...","reg_no":"...","city":"...","start_date":"...","end_date":"..."}}` |
+| `GET /api/customer/dashboard` (**session**) | None | `{"user":{...},"policies":[...],"active_claims":[...],"history":[...],"summary":{...}}` |
+| `GET /api/customer/claim-options` (**session**) | None | `{"policies":[...],"claim_types":[...],"documents":[...],"required_documents":{...},"part_types":[...],"causes":[...],"garages":[...],"today":"YYYY-MM-DD"}` |
+| `POST /api/customer/claims` (**session**) | `{"policy_no":"MP-1001","reg_no":"KA-01-AB-1234","claim_type":"accident","incident_date":"2026-12-01","garage_id":"G-01","description":"Rear bumper damaged in a collision.","declarations":{"driver_had_valid_licence":true,"alcohol_involved":false,"commercial_use":false,"cause":"collision"},"documents_submitted":["RC"],"estimate_mode":"none"}` | `201 {"claim":{"claim_id":"CL-0001","status":"DOCS_PENDING","triage_rule":"R3",...}}` |
+| `GET /api/customer/claims/<claim_id>` (**session**) | None | `{"claim":{...},"status_summary":"...","policy":{...},"documents":[...],"estimate":[...],"photos":[...],"timeline":[...],"guidance":[...]}` |
+| `POST /api/customer/claims/<claim_id>/photos` (**session**) | Multipart `photos=<jpg/png/webp>`; repeat up to six | `201 {"photos":[...],"count":1,"limit":6}` |
+| `GET /api/customer/claims/<claim_id>/photos/<photo_id>` (**session**) | None | Image bytes with the validated image content type |
+| `POST /api/customer/claims/<claim_id>/estimate` (**session**) | Multipart `estimate=<pdf/jpg/png/webp>` | `201 {"estimate_status":"uploaded","estimate_status_label":"...","estimate_file":{...}}` |
+| `GET /api/customer/claims/<claim_id>/estimate/<file_id>` (**session**) | None | Estimate file bytes with the validated content type |
+
+#### Ops API
+
+| Method and path | Request example | Success response / example |
+|---|---|---|
+| `GET /api/ops/health` | None | `{"ok":true,"service":"claimdesk-ops"}` |
+| `POST /api/ops/login` | `{"email":"admin@gmail.com","password":"..."}` | `{"user":{"id":1,"name":"Admin","email":"admin@gmail.com"}}`; sets ops cookie |
+| `POST /api/ops/logout` | None | `{"ok":true}`; clears ops cookie |
+| `GET /api/ops/me` (**ops session**) | None | `{"user":{"id":1,"name":"Admin","email":"admin@gmail.com","role":"ops"}}` |
+| `GET /api/ops/queue` (**ops session**) | None | `{"claims":[{"claim_id":"CL-0001","priority":"urgent","priority_reason":"..."}],"counts":{"all":1,"needs_action":1,"approved":0,"closed":0}}` |
+| `GET /api/ops/claims/<claim_id>` (**ops session**) | None | Claim detail including policy, documents, recommendation, payout, photos, timeline and outbox |
+| `GET /api/ops/claims/<claim_id>/photos/<photo_id>` (**ops session**) | None | Image bytes with the validated image content type |
+| `GET /api/ops/claims/<claim_id>/estimate/<file_id>` (**ops session**) | None | Estimate file bytes with the validated content type |
+| `POST /api/ops/claims/<claim_id>/estimate` (**ops session**) | `{"items":[{"item":"Rear bumper","part_type":"plastic","amount_inr":7000}],"note":"Verified against garage estimate."}` | Updated claim detail with `{"ok":true,"status_changed":false,"new_recommendation":"..."}` |
+| `POST /api/ops/claims/<claim_id>/status` (**ops session**) | `{"status":"FAST_TRACK_APPROVED","note":"Estimate verified.","approved_amount_inr":6000}`; amount required for approval | Updated claim detail with `{"ok":true,...}` |
+
+Customer and ops sessions are separate. This buildathon demo's customer
+dashboard uses the shared seeded claim set; it is not multi-tenant customer
+isolation and must not be used as a production insurance system.
+
+The backfill and estimate regression suites use their own scratch database and
+upload folder, so they never touch the demo data. Run each module in its own
+process because the database path is chosen at import time:
+
+```bash
+python -m unittest tests.test_backfill -v
+python -m unittest tests.test_estimates -v
+```
 
 To change the scheduled SLA interval, set `SLA_INTERVAL_SECONDS` (default
 `300`) before starting the backend.
@@ -177,22 +306,44 @@ To change the scheduled SLA interval, set `SLA_INTERVAL_SECONDS` (default
 1. Open the customer app, sign up, and file a claim. In step 3 you can attach up
    to six JPG/PNG/WebP damage photos (5 MB each); they upload with the claim.
    Ready-made dummy documents (RC, driving licence, repair estimate and two
-   damage photos) are in [`sample_docs/`](sample_docs/README.md). On submit, the
-   engine documents, prices and triages the claim immediately; the success screen
-   shows the status and estimated payout.
+   damage photos) are in [`sample_docs/`](sample_docs/README.md). In step 4
+   choose **Upload my garage's written estimate**, **I only know the total**, or
+   **I don't have it yet** — you are never asked to price parts. On submit, the
+   engine documents and triages the claim immediately; the success screen shows
+   the status, and the payout appears only once an itemised estimate is verified.
 2. Sign in to the ops app with a staff account; the claim appears in the queue
    with its rule chip, status and photo count.
 3. Open the claim. The **Automated triage** panel shows the winning rule (for
    example `R7: payout ₹6,750 ≤ ₹25,000 and the garage is in the network`), the
    flags, the payout breakdown and the outbox. The **Damage photos** panel shows
-   the uploaded images; the documents list marks Photos as received.
-4. Move the claim to a new status with a note. To approve, pick **Approve claim**,
-   confirm the approved payout amount (prefilled from the engine's payout) and
-   send; the customer sees the approval and the amount immediately.
-5. Return to the customer's tracking view: the new status, note and timestamp
+   the uploaded images; the documents list marks Photos as received. If the
+   customer uploaded a written estimate, it appears under **Repair estimate**
+   with a link to the file and the **Verify & itemise estimate** form.
+4. Verify an uploaded or total-only estimate: enter the garage's lines, keep the
+   plain-language note and choose **Verify & recalculate**. The reductions apply
+   and the recommendation refreshes; a claim still in `DOCS_PENDING` moves to
+   the new status, while an adjuster's later status is left alone.
+5. Move the claim to a new status with a note. To approve, pick **Approve claim**,
+   confirm the approved payout amount (prefilled when the estimate is verified)
+   and send; the customer sees the approval and the amount immediately.
+6. Return to the customer's tracking view: the new status, note and timestamp
    are shown in the timeline, along with the estimated payout breakdown and any
    NCB advisory. The photos are still there, and customers can add more.
-6. Each new staff event also records which adjuster made the change.
+7. Each new staff event also records which adjuster made the change.
+
+## Buildathon status
+
+- [x] **Level 1** — customer filing/tracking, ops queue/actions and shared
+  persistence are implemented.
+- [x] **Level 2** — deterministic rules, SLA and explainable outcomes are
+  implemented; the isolated practice-check run previously passed **7/7**.
+- [ ] **Level 3** — not started. No 3A/3B option is selected, and the brief's
+  product-owner go-ahead has not been recorded.
+
+The product and decision notes are drafts reconstructed from the current
+implementation: [`product-note.md`](product-note.md) and
+[`decision-log.md`](decision-log.md). The decision log explicitly distinguishes
+recording time from the original decision times, which were not available.
 
 ## Level 1 manual checklist
 
@@ -228,9 +379,18 @@ other policy shown on the customer dashboard.
 - [ ] **The practice claims match.** Run
       `python check_practice.py http://127.0.0.1:8000`; it prints `PRACTICE: 7/7`
       and then one or more SLA actions.
-- [ ] **Documents are checked by claim type.** File an accident claim without a
-      repair estimate. Ops shows **Documents needed**, and the customer's
-      documents list names the repair estimate as still needed.
+- [ ] **Documents are checked by claim type.** File an accident claim with
+      **I don't have it yet**. Ops shows **Documents needed**, and the customer's
+      documents list names the repair estimate as still needed. The tracking page
+      says no payout can be calculated yet.
+- [ ] **An uploaded estimate waits for verification.** File a claim choosing
+      **Upload my garage's written estimate** and attach a PDF or photo. The
+      customer sees **Verification pending** and no payout. In ops, open the
+      file, enter the garage's lines and choose **Verify & recalculate**; the
+      depreciation, deductible and payout appear and the customer sees them.
+- [ ] **A total-only estimate is not split automatically.** File a claim with
+      **I only know the total**. The claim goes to manual review with no payout;
+      ops itemises it before reductions apply.
 - [ ] **The payout is explainable.** Open a new claim in ops. The **Automated
       triage** panel shows the rule, reason, flags, per-line depreciation, the
       ₹1,000 deductible and the estimated payout. The customer tracking page

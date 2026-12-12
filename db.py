@@ -81,6 +81,13 @@ def init_db(conn):
             declarations        TEXT,
             documents_submitted TEXT,
             estimate            TEXT,
+            -- How the repair estimate arrived and whether it can be used for
+            -- a payout. A total-only or unverified upload is never priced.
+            estimate_total_inr  INTEGER,
+            estimate_source     TEXT,
+            estimate_status     TEXT,
+            estimate_verified_at TEXT,
+            estimate_verified_by TEXT,
             status              TEXT,
             status_updated_at   TEXT,
             reminders_sent      INTEGER DEFAULT 0,
@@ -136,6 +143,22 @@ def init_db(conn):
         CREATE INDEX IF NOT EXISTS idx_claim_photos_claim
             ON claim_photos(claim_id, id);
 
+        -- Written repair estimates uploaded by the customer (usually a photo or
+        -- a PDF from the garage). The file is evidence until an adjuster
+        -- verifies it and enters the itemised lines.
+        CREATE TABLE IF NOT EXISTS claim_estimate_files (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            claim_id      TEXT NOT NULL REFERENCES claims(claim_id) ON DELETE CASCADE,
+            stored_name   TEXT NOT NULL,
+            original_name TEXT NOT NULL,
+            content_type  TEXT NOT NULL,
+            size_bytes    INTEGER NOT NULL,
+            uploaded_at   TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_claim_estimate_files_claim
+            ON claim_estimate_files(claim_id, id);
+
         -- Level 2 outbox. Nothing leaves the app automatically; the customer
         -- and ops apps read this table to see what the rules engine would send.
         CREATE TABLE IF NOT EXISTS notifications (
@@ -176,6 +199,31 @@ def init_db(conn):
     ensure_column(conn, "claims", "engine_status", "TEXT")
     ensure_column(conn, "claims", "engine_evaluated_at", "TEXT")
     ensure_column(conn, "claims", "sla_breach_sent_at", "TEXT")
+    # Repair-estimate intake state. Existing seeded/itemised estimates count as
+    # verified data; rows with no estimate become 'none'. Only the new columns
+    # are touched, so no operational value changes.
+    ensure_column(conn, "claims", "estimate_total_inr", "INTEGER")
+    ensure_column(conn, "claims", "estimate_source", "TEXT")
+    ensure_column(conn, "claims", "estimate_status", "TEXT")
+    ensure_column(conn, "claims", "estimate_verified_at", "TEXT")
+    ensure_column(conn, "claims", "estimate_verified_by", "TEXT")
+    conn.execute(
+        "UPDATE claims SET estimate_status = 'verified', "
+        "estimate_source = COALESCE(estimate_source, "
+        "CASE WHEN user_id IS NULL THEN 'seed' ELSE 'legacy' END) "
+        "WHERE (estimate_status IS NULL OR estimate_status = '') "
+        "AND estimate IS NOT NULL AND TRIM(estimate) NOT IN ('', '[]', 'null')"
+    )
+    conn.execute(
+        "UPDATE claims SET estimate_status = 'none' "
+        "WHERE estimate_status IS NULL OR estimate_status = ''"
+    )
+    # A customer's itemised lines are not seed data, even though the migration
+    # above cannot tell where they came from. Seeded rows have no user_id.
+    conn.execute(
+        "UPDATE claims SET estimate_source = 'legacy' "
+        "WHERE user_id IS NOT NULL AND estimate_source = 'seed'"
+    )
 
 
 def ensure_column(conn, table, column, ddl):

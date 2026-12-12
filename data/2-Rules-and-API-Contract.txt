@@ -1,0 +1,186 @@
+SureDrive motor insurance: policy rules 
+and claims ops playbook 
+Synthetic, made for the ACKO Buildathon (12 Dec 2026). Not a real product. Treat today 
+as 12 Dec 2026. - Part A is the policy: what the customer is covered for. - Part B is the ops 
+playbook: how the claims team triages claims. It's what you automate in Level 2. - Part C is the 
+API contract: the judges' test script calls it. 
+Part A: Policy rules (private car, own damage) 
+M-1. What's covered. Damage to the insured car from an accident, fire, theft, flood or other 
+natural calamity, or broken glass. Third-party liability is out of scope for this buildathon. 
+M-2. IDV (Insured Declared Value). The most the policy will pay for the car in a policy year. For 
+theft or total loss, the payout is the IDV minus the deductible. 
+M-3. Compulsory deductible. The customer bears ₹1,000 on every claim. 
+M-4. Depreciation on parts. Unless zero-dep (M-5) applies, each estimate line is reduced by: 
+Part type Depreciation 
+  
+plastic, rubber 50% 
+fibreglass 30% 
+glass 0% 
+paint 25% 
+labour 0% 
+metal Depends on the car's age on the incident date 
+(see the table below) 
+Car age is counted in full months from first_registration_date to incident_date. A month counts 
+as complete only when the day of the month has been reached. 
+Car age (full months) Metal depreciation 
+  
+6 or less 0% 
+7–12 5% 
+13–24 10% 
+25–36 15% 
+37–48 25% 
+
+Car age (full months) Metal depreciation 
+  
+49–60 35% 
+More than 60 40% 
+M-5. Zero-depreciation add-on. If the policy has zero_dep_addon: true, no depreciation is 
+applied, but only for the first 2 approved claims in a policy year. From the 3rd claim 
+onwards, normal M-4 depreciation applies. - "Approved" means a status of 
+FAST_TRACK_APPROVED, APPROVED or SETTLED. - The policy year runs from start_date 
+to end_date. 
+M-6. Exclusions. Nothing is payable if: - the driver had no valid licence - alcohol or drugs were 
+involved - a private car was used commercially (for example as a taxi) - the cause was 
+mechanical or electrical breakdown, or wear and tear 
+M-7. Policy must be active. The incident date must fall between start_date and end_date, 
+inclusive. 
+M-8. Cashless. Cashless repair is available only at network garages (network: true). At other 
+garages, the customer pays and is reimbursed. 
+M-9. No-claim bonus (NCB). If a claim is paid, the customer's NCB discount at the next 
+renewal drops to 0%. The NCB at stake is ncb_percent × base_od_premium_inr, rounded to 
+the nearest rupee. For small claims it can cost more than the claim pays out. 
+Payout estimate. Add up each line after depreciation, subtract the ₹1,000 deductible, and keep 
+the result between ₹0 and the IDV. Round to the nearest rupee. For theft, the payout is the IDV 
+minus ₹1,000. 
+Part B: Claims ops playbook (automate this in Level 2) 
+B1. Documents required by claim type 
+Claim type Required documents 
+  
+accident RC, DRIVING_LICENCE, 
+REPAIR_ESTIMATE, PHOTOS 
+theft RC, DRIVING_LICENCE, FIR, BOTH_KEYS 
+flood RC, PHOTOS, REPAIR_ESTIMATE 
+glass RC, PHOTOS, REPAIR_ESTIMATE 
+B2. Flags, computed on every new claim 
+Flag When 
+  
+EARLY_CLAIM Incident is less than 15 days after the policy 
+start_date 
+
+Flag When 
+  
+LATE_INTIMATION reported_at date is more than 7 days after 
+incident_date 
+DUPLICATE_SUSPECTED Another claim on the same policy (not 
+REJECTED or AUTO_CLOSED) has an 
+incident date within 3 days of this one 
+TOTAL_LOSS_CANDIDATE Not theft, and the gross estimate (before 
+depreciation) is more than 75% of IDV 
+HIGH_VALUE Estimated payout is more than ₹1,00,000 
+ZERO_DEP_EXHAUSTED The policy has zero-dep, but 2 approved 
+claims already exist this policy year 
+NCB_ADVISORY Set by rule R6 
+B3. Triage. The first matching rule wins. 
+# If Then the status is 
+  
+R1 Policy not active on the 
+incident date (M-7) 
+REJECT_RECOMMENDED, 
+flag POLICY_INACTIVE, 
+payout 0 
+R2 Any exclusion applies (M-6) REJECT_RECOMMENDED, 
+flag EXCLUSION, payout 0 
+R3 Any required document is 
+missing 
+DOCS_PENDING, and list 
+exactly which documents are 
+missing 
+R4 Theft, or 
+TOTAL_LOSS_CANDIDATE, 
+or HIGH_VALUE 
+SENIOR_REVIEW 
+R5 EARLY_CLAIM, 
+LATE_INTIMATION or 
+DUPLICATE_SUSPECTED 
+MANUAL_REVIEW 
+R6 NCB at stake is more than 0, 
+and the payout is less than the 
+NCB at stake 
+CUSTOMER_CONFIRMATIO
+N_PENDING, flag 
+NCB_ADVISORY. The 
+customer should decide 
+whether claiming is worth it 
+
+# If Then the status is 
+  
+R7 Payout is ₹25,000 or less, and 
+the garage is in the network 
+FAST_TRACK_APPROVED 
+R8 Anything else MANUAL_REVIEW 
+B4. Notifications (write to an outbox; you don't need to send real 
+messages) 
+Event To Template 
+  
+Any new claim Customer ACK 
+DOCS_PENDING Customer DOCS_MISSING, listing the 
+missing documents 
+FAST_TRACK_APPROVED Customer APPROVED, with the amount 
+CUSTOMER_CONFIRMATIO
+N_PENDING 
+Customer NCB_ADVISORY, with the 
+payout and the NCB at stake 
+REJECT_RECOMMENDED None No automatic message. A 
+human must confirm a 
+rejection before the customer 
+is told 
+Reminder or auto-close Customer REMINDER / AUTO_CLOSED 
+SLA breach Ops lead SLA_BREACH 
+B5. SLA job (runs on a schedule, or on demand with a given now) 
+# If Then 
+  
+S1 DOCS_PENDING, fewer than 
+3 reminders sent, and at least 
+72 hours since the last 
+reminder (or since 
+status_updated_at if no 
+reminder has been sent) 
+Send REMINDER and 
+increase reminders_sent 
+S2 DOCS_PENDING, 3 
+reminders already sent, and at 
+least 15 days since 
+status_updated_at 
+Set the status to 
+AUTO_CLOSED and send 
+AUTO_CLOSED 
+
+# If Then 
+  
+S3 MANUAL_REVIEW or 
+SENIOR_REVIEW, and more 
+than 48 hours since 
+status_updated_at 
+Send SLA_BREACH to the 
+ops lead 
+Part C: API contract (required from Level 2) 
+The judges' script calls these endpoints on your laptop. Use JSON in and JSON out. Don't 
+rename any fields. 
+Endpoint Body Must return 
+  
+POST /api/admin/reset {} Resets the database to 
+exactly the seed data 
+(seed_claims.json) 
+POST /api/claims One claim object, in the same 
+shape as practice_claims.json 
+{"claim_id", "status", "flags": 
+[...], "estimated_payable_inr", 
+"missing_documents": [...], 
+"notifications": [...]} 
+POST /api/admin/run-sla {"now": 
+"2026-12-12T18:00:00"} 
+{"actions": [{"claim_id", 
+"action": "REMINDER_SENT" 
+\| "AUTO_CLOSED" \| 
+"SLA_BREACH"}]} 
+All timestamps are IST, with no timezone suffix. 
