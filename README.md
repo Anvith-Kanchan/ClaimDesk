@@ -30,12 +30,14 @@ estimates are stored under `data/uploads/`.
 
 ## Runs on a laptop
 
-No build step, no external services. A laptop with Python 3.9+ and a current
-Chrome, Edge or Firefox is enough; the same three commands work on Windows,
-macOS and Linux. The layout adapts from a 1366×768 laptop screen down to a
-phone: the ops queue and claim detail become one column below 900 px, and the
-customer wizard/tracking pages collapse their two-column sections. Uploaded
-photos are stored on disk under `data/uploads/`, so they survive restarts too.
+No build step or external service is needed for Levels 1 and 2. Level 3B's
+optional reviewer calls Gemini when configured. A laptop with Python 3.9+ and
+a current Chrome, Edge or Firefox is enough; the same three commands work on
+Windows, macOS and Linux. The layout adapts from a 1366×768 laptop screen down
+to a phone: the ops queue and claim detail become one column below 900 px, and
+the customer wizard/tracking pages collapse their two-column sections.
+Uploaded photos are stored on disk under `data/uploads/`, so they survive
+restarts too.
 
 ## Quick start
 
@@ -331,14 +333,51 @@ To change the scheduled SLA interval, set `SLA_INTERVAL_SECONDS` (default
    NCB advisory. The photos are still there, and customers can add more.
 7. Each new staff event also records which adjuster made the change.
 
+## Level 3B: Claim Review Copilot
+
+The ops claim detail page offers **Investigate claim** for claims in
+`MANUAL_REVIEW` or `SENIOR_REVIEW`. This is a bounded tool-using assistant, not
+a payout calculator: ClaimDesk's Level 2 engine remains authoritative for
+flags, triage and payout.
+
+The model may choose between two read-only tools while investigating:
+
+- `get_claim_history` reads up to eight related claims for the same policy.
+- `get_playbook_rules` returns only requested policy/playbook rule text from
+  the reviewer's allow-list.
+
+Each tool call and its result summary appears in the ops investigation log and
+the server log. The model cannot access arbitrary SQL, change a claim, approve
+or reject, or send messages. It returns an evidence-linked advisory and may
+draft a customer information request; a staff member must make all decisions
+and send any communication.
+
+### Configure Gemini
+
+The repository ignores `.env`; a blank local file has been created for your
+key. Add the key there, or copy [`.env.example`](.env.example) to `.env`:
+
+```dotenv
+GEMINI_API_KEY=your_key_here
+GEMINI_REVIEW_MODEL=gemini-4-hydrogen
+```
+
+Install the requirements and restart `ops_server.py`. The ops server loads
+`.env` without overriding environment variables already set in the process.
+The reviewer uses [Google's OpenAI-compatible Gemini endpoint](https://ai.google.dev/gemini-api/docs/openai)
+and function calling. It sends a minimal claim snapshot (not customer email, registration,
+uploads, or free-text timeline notes); email addresses and Indian mobile
+numbers in the incident description are redacted. A Gemini API key is needed
+for live reviews; automated tests mock the provider and do not need a key.
+
 ## Buildathon status
 
 - [x] **Level 1** — customer filing/tracking, ops queue/actions and shared
   persistence are implemented.
 - [x] **Level 2** — deterministic rules, SLA and explainable outcomes are
   implemented; the isolated practice-check run previously passed **7/7**.
-- [ ] **Level 3** — not started. No 3A/3B option is selected, and the brief's
-  product-owner go-ahead has not been recorded.
+- [x] **Level 3B: Claim Review Copilot** — Gemini-powered, read-only claims
+  review with bounded tool calling and a human decision-maker.
 
 The product and decision notes are drafts reconstructed from the current
 implementation: [`product-note.md`](product-note.md) and

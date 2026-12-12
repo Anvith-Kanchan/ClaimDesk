@@ -226,6 +226,19 @@
   .history-note { color: var(--muted); font-size: .74rem; line-height: 1.45; margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
 
   .decision-panel { border-color: #c7d2e8; background: linear-gradient(180deg, #f8fafc, #ffffff); }
+  .review-panel { border-color: #b7ddd9; }
+  .review-actions { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:12px; }
+  .review-button { border:0; border-radius:9px; padding:10px 14px; background:var(--brand); color:white; font-weight:750; cursor:pointer; }
+  .review-button:disabled { opacity:.55; cursor:wait; }
+  .review-result { margin-top:14px; border-top:1px solid var(--line); padding-top:14px; }
+  .review-result h3 { margin:12px 0 7px; font-size:.9rem; }
+  .review-result p, .review-result ul { font-size:.84rem; line-height:1.5; }
+  .review-result ul { padding-left:20px; }
+  .review-tool-log { list-style:none; padding:0 !important; display:grid; gap:8px; }
+  .review-tool-log li { border:1px solid var(--line); border-radius:9px; padding:9px 11px; background:#fff; }
+  .review-tool-log strong { display:block; font-size:.82rem; }
+  .review-tool-log code { display:block; margin:3px 0; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--muted); font-size:.75rem; }
+  .review-meta { color:var(--muted); font-size:.78rem !important; margin-top:8px; }
   .decision-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
   .decision-head h2 { margin-bottom: 4px; }
   .decision-reason { color: var(--ink); font-size: .9rem; line-height: 1.5; margin: 0; }
@@ -790,6 +803,22 @@
         <h3 class="outbox-title">Outbox</h3>
         ${outbox ? `<div class="outbox">${outbox}</div>` : `<p class="muted" style="font-size:.82rem">No messages written for this claim.</p>`}
       </section>` : "";
+    const reviewerEligible = ["MANUAL_REVIEW", "SENIOR_REVIEW"].includes(claim.status);
+    const reviewerPanel = reviewerEligible ? `
+      <section class="panel span-2 review-panel">
+        <div class="decision-head">
+          <div>
+            <h2>Claim Review Copilot</h2>
+            <p class="decision-rule-hint">Claim facts are sent to Gemini for read-only investigation. A handler makes every decision.</p>
+          </div>
+          <span class="badge tone-warn">Advisory only</span>
+        </div>
+        <div class="review-actions">
+          <button type="button" class="review-button" id="run-review">Investigate claim</button>
+          <span class="review-meta">No claim changes · no messages sent</span>
+        </div>
+        <div class="review-result" id="review-result" aria-live="polite"></div>
+      </section>` : "";
     const transitions = data.allowed_transitions || [];
     const action = transitions.length ? `
       <form class="action-form" id="status-form">
@@ -835,6 +864,7 @@
 
       <div class="detail-grid">
         ${decisionPanel}
+        ${reviewerPanel}
         <section class="panel">
           <h2>Customer &amp; policy</h2>
           <dl class="kv">
@@ -923,6 +953,8 @@
       </div>`;
 
     bindBack();
+    const reviewButton = $("#run-review");
+    if (reviewButton) reviewButton.addEventListener("click", runClaimReview);
     const form = $("#status-form");
     if (form) {
       form.addEventListener("submit", submitStatus);
@@ -1060,6 +1092,56 @@
   function bindBack() {
     const back = $("#back-button");
     if (back) back.addEventListener("click", () => { document.body.dataset.view = "queue"; });
+  }
+
+  function renderReviewResult(review) {
+    const target = $("#review-result");
+    if (!target) return;
+    const reasons = (review.reasons || []).map((item) =>
+      `<li>${esc(item.statement)} <small>Evidence: ${esc((item.evidence_ids || []).join(", ") || "none")}; rules: ${esc((item.clause_ids || []).join(", ") || "none")}</small></li>`
+    ).join("");
+    const list = (items) => items && items.length
+      ? `<ul>${items.map((item) => `<li>${esc(item)}</li>`).join("")}</ul>`
+      : `<p class="review-meta">None identified.</p>`;
+    const activity = (review.tool_activity || []).map((item) => `
+      <li>
+        <strong>${esc(item.tool)} · ${esc(item.status || "executed")}</strong>
+        <code>${esc(JSON.stringify(item.arguments || {}))}</code>
+        <small>${esc(item.result || "")}</small>
+      </li>`).join("");
+    target.innerHTML = `
+      <h3>${esc(String(review.recommendation || "").replace(/_/g, " "))}</h3>
+      <p>${esc(review.summary || "")}</p>
+      <p class="review-meta">Assessment: ${esc(review.assessment || "")}</p>
+      <h3>Evidence and rules</h3>${reasons ? `<ul>${reasons}</ul>` : `<p class="review-meta">No reasons returned.</p>`}
+      <h3>Missing information</h3>${list(review.missing_information)}
+      <h3>Conflicting information</h3>${list(review.conflicts)}
+      <h3>Handler next steps</h3>${list(review.handler_next_steps)}
+      ${review.draft_customer_message ? `<h3>Unsent customer-message draft</h3><p>${esc(review.draft_customer_message)}</p>` : ""}
+      <h3>Investigation log</h3>
+      ${activity ? `<ul class="review-tool-log">${activity}</ul>` : `<p class="review-meta">No additional tools were needed.</p>`}
+      <p class="review-meta">Advisory only. No claim data changed and no message was sent.</p>`;
+  }
+
+  async function runClaimReview() {
+    const button = $("#run-review");
+    const target = $("#review-result");
+    if (!button || !state.selected) return;
+    button.disabled = true;
+    button.textContent = "Investigating…";
+    if (target) target.textContent = "Gathering claim evidence with read-only tools…";
+    try {
+      const review = await api(`/api/ops/claims/${encodeURIComponent(state.selected)}/review`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      renderReviewResult(review);
+    } catch (error) {
+      if (target) target.textContent = error.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Investigate claim";
+    }
   }
 
   async function submitStatus(event) {
