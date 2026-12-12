@@ -32,7 +32,36 @@
     color: var(--ink);
   }
   body.auth-layout { display: grid; place-items: center; padding: 24px; }
-  .shell { width: 100%; max-width: 420px; }
+  .shell { width: 100%; max-width: none; }
+  /* Only the sign-in / sign-up screen is a narrow, centred card. The
+     dashboard, claim wizard and tracking views use the full laptop width. */
+  body.auth-layout .shell { max-width: 1080px; }
+  .auth-split {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 440px);
+    gap: 56px; align-items: center;
+  }
+  .auth-aside { display: none; }
+  .auth-aside h2 {
+    font-size: 2.1rem; line-height: 1.15; letter-spacing: -.02em;
+    margin: 30px 0 14px; max-width: 460px;
+  }
+  .auth-aside p { color: var(--muted); font-size: 1rem; line-height: 1.55; max-width: 440px; margin: 0; }
+  .auth-points { list-style: none; margin: 26px 0 0; padding: 0; display: grid; gap: 10px; }
+  .auth-points li { display: flex; align-items: center; gap: 9px; font-size: .92rem; font-weight: 600; }
+  .auth-points li::before {
+    content: "✓"; display: grid; place-items: center; width: 22px; height: 22px;
+    border-radius: 50%; background: var(--good-bg); color: var(--good); font-size: .72rem;
+  }
+  .auth-mobile-brand { display: flex; }
+  @media (min-width: 900px) {
+    body.auth-layout { padding: 40px; }
+    .auth-aside { display: block; }
+    .auth-mobile-brand { display: none; }
+  }
+  @media (max-width: 899px) {
+    body.auth-layout .shell { max-width: 420px; }
+    .auth-split { display: block; }
+  }
   .waiting { color: var(--muted); text-align: center; padding: 40px 0; }
   .brand {
     display: flex; align-items: center; gap: 10px;
@@ -90,11 +119,11 @@
   /* ---- dashboard ---- */
   .topbar {
     display: flex; align-items: center; justify-content: space-between;
-    gap: 16px; padding: 18px 0 6px; max-width: 1040px; margin: 0 auto;
+    gap: 16px; padding: 18px 20px 6px; max-width: 1180px; margin: 0 auto;
   }
   .topbar-right { display: flex; align-items: center; gap: 12px; }
   .topbar .who { color: var(--muted); font-size: .88rem; }
-  .dash { max-width: 1040px; margin: 0 auto; padding: 10px 20px 60px; }
+  .dash { max-width: 1180px; margin: 0 auto; padding: 10px 20px 60px; }
   @media (max-width: 600px) { .dash { padding: 8px 12px 40px; } .topbar { padding: 14px 12px 4px; } }
   .dash-head {
     display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
@@ -108,8 +137,9 @@
   }
   .stat-value { font-size: 1.45rem; font-weight: 800; letter-spacing: -.02em; }
   .stat-label { color: var(--muted); font-size: .8rem; font-weight: 600; }
-  .policy-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-bottom: 30px; }
+  .policy-strip { display: flex; gap: 12px; overflow-x: auto; padding: 2px 2px 10px; scroll-snap-type: x proximity; }
   .policy-card {
+    flex: 0 0 280px; scroll-snap-align: start;
     background: #f8fafc; border: 1px dashed var(--line); border-radius: 13px; padding: 14px 16px;
   }
   .policy-card .pno { font-family: ui-monospace, Consolas, monospace; font-size: .8rem; color: var(--muted); }
@@ -213,6 +243,17 @@
   .kv dd { margin: 0; font-weight: 600; }
   .track-estimate { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-top: 6px; }
   .track-estimate .review-line { padding: 9px 13px; }
+  .payout-hero { border: 1px solid #a7f3d0; background: #f0fdfa; border-radius: 13px; padding: 15px 17px; }
+  .payout-hero h2 { margin-bottom: 4px; }
+  .payout-amount { font-size: 1.85rem; font-weight: 800; letter-spacing: -.03em; color: var(--brand-dark); line-height: 1.1; }
+  .payout-note { color: var(--muted); font-size: .82rem; line-height: 1.5; margin: 6px 0 0; }
+  .payout-breakdown { margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .payout-breakdown .row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: .83rem; }
+  .payout-breakdown .row:last-child { border-bottom: 0; }
+  .payout-breakdown .row.total { background: #f8fafc; font-weight: 700; }
+  .payout-breakdown small { color: var(--muted); }
+  .ncb-callout { margin-top: 12px; border: 1px solid #fde68a; background: #fffbeb; border-radius: 11px; padding: 12px 14px; font-size: .86rem; line-height: 1.5; color: #78350f; }
+  .ncb-callout strong { display: block; margin-bottom: 2px; }
   .verified-policy {
     margin-top: 14px; border: 1px solid #a7f3d0; background: #f0fdfa; border-radius: 11px;
     padding: 12px 15px; font-size: .88rem; line-height: 1.5;
@@ -220,8 +261,12 @@
   .verified-policy strong { display: block; font-size: .95rem; }
 
   /* ---- claim wizard ---- */
-  .wizard-wrap { max-width: 820px; margin: 0 auto; padding: 10px 20px 70px; }
-  @media (max-width: 600px) { .wizard-wrap { padding: 8px 12px 50px; } }
+  .wizard-wrap { max-width: 1000px; margin: 0 auto; padding: 10px 20px 70px; }
+  @media (max-width: 600px) {
+    .wizard-wrap { padding: 8px 12px 50px; }
+    .wizard-card { padding: 18px 16px; }
+    .photo-grid { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); }
+  }
   .steps {
     display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 18px 0 16px; padding: 0;
     counter-reset: step;
@@ -240,6 +285,26 @@
   .steps li.done { background: var(--good-bg); color: var(--good); }
   .steps li.done span { background: var(--good); }
   .wizard-card { padding: 24px; }
+  .photo-upload { margin-top: 22px; padding-top: 16px; border-top: 1px dashed var(--line); }
+  .photo-upload h3 { font-size: .95rem; margin: 0 0 4px; }
+  .photo-upload input[type=file], .photo-add input[type=file] {
+    width: auto; max-width: 100%; padding: 8px 10px; background: #fbfdff;
+    border: 1px dashed var(--line); border-radius: 9px; font-size: .82rem; cursor: pointer;
+  }
+  .photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; margin-top: 12px; }
+  .photo-thumb {
+    position: relative; display: block; aspect-ratio: 4 / 3; overflow: hidden;
+    border: 1px solid var(--line); border-radius: 10px; background: #f8fafc;
+  }
+  .photo-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .photo-remove {
+    position: absolute; top: 5px; right: 5px; width: 25px; height: 25px;
+    border: 0; border-radius: 50%; background: rgba(20,33,61,.75); color: #fff;
+    font-size: 1rem; line-height: 1; cursor: pointer;
+  }
+  .photo-empty { color: var(--muted); font-size: .84rem; margin: 0; }
+  .photo-add { display: grid; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
+  .photo-add .hint { color: var(--muted); font-size: .76rem; }
   .wizard-step h2 { margin-bottom: 4px; }
   .wizard-step .step-sub { margin: 0 0 18px; color: var(--muted); font-size: .88rem; }
   .choice-grid { display: grid; gap: 10px; margin-bottom: 20px; }
@@ -310,31 +375,46 @@
 
   <!-- ---------- auth ---------- -->
   <section id="auth-view" class="hidden">
-    <div class="brand" style="margin-bottom:18px"><span class="brand-mark">◆</span>ClaimDesk</div>
-    <div class="card">
-      <h1>Welcome to ClaimDesk</h1>
-      <p class="sub">Sign in to file and track your motor insurance claims.</p>
+    <div class="auth-split">
+      <aside class="auth-aside">
+        <div class="brand"><span class="brand-mark">◆</span>ClaimDesk</div>
+        <h2>Motor claims, without the paperwork.</h2>
+        <p>File a claim in five guided steps, attach photos of the damage, and
+          follow every update from the claims team in one place.</p>
+        <ul class="auth-points">
+          <li>Guided claim filing</li>
+          <li>Damage photo upload</li>
+          <li>Live status tracking</li>
+        </ul>
+      </aside>
+      <div class="auth-main">
+        <div class="brand auth-mobile-brand" style="margin-bottom:18px"><span class="brand-mark">◆</span>ClaimDesk</div>
+        <div class="card">
+          <h1>Welcome to ClaimDesk</h1>
+          <p class="sub">Sign in to file and track your motor insurance claims.</p>
 
-      <div class="tabs" role="tablist" aria-label="Sign in or create account">
-        <button type="button" id="tab-signin" class="tab active" role="tab" aria-selected="true">Sign In</button>
-        <button type="button" id="tab-signup" class="tab" role="tab" aria-selected="false">Create Account</button>
+          <div class="tabs" role="tablist" aria-label="Sign in or create account">
+            <button type="button" id="tab-signin" class="tab active" role="tab" aria-selected="true">Sign In</button>
+            <button type="button" id="tab-signup" class="tab" role="tab" aria-selected="false">Create Account</button>
+          </div>
+
+          <form id="form-signin" class="form" novalidate>
+            <label>Email <input type="email" name="email" autocomplete="email" required></label>
+            <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+            <button type="submit" class="primary">Sign In</button>
+          </form>
+
+          <form id="form-signup" class="form hidden" novalidate>
+            <label>Full name <input type="text" name="name" autocomplete="name" required></label>
+            <label>Email <input type="email" name="email" autocomplete="email" required></label>
+            <label>Password <input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
+            <p class="hint">At least 8 characters.</p>
+            <button type="submit" class="primary">Create Account</button>
+          </form>
+
+          <p id="auth-message" class="message" role="status" aria-live="polite"></p>
+        </div>
       </div>
-
-      <form id="form-signin" class="form" novalidate>
-        <label>Email <input type="email" name="email" autocomplete="email" required></label>
-        <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
-        <button type="submit" class="primary">Sign In</button>
-      </form>
-
-      <form id="form-signup" class="form hidden" novalidate>
-        <label>Full name <input type="text" name="name" autocomplete="name" required></label>
-        <label>Email <input type="email" name="email" autocomplete="email" required></label>
-        <label>Password <input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
-        <p class="hint">At least 8 characters.</p>
-        <button type="submit" class="primary">Create Account</button>
-      </form>
-
-      <p id="auth-message" class="message" role="status" aria-live="polite"></p>
     </div>
   </section>
 
@@ -457,6 +537,15 @@
           <p class="step-sub">Tick what you can provide today. Anything missing can be added later —
             we'll show it as a pending item on your claim.</p>
           <div id="document-list" class="doc-grid"></div>
+
+          <div class="photo-upload">
+            <h3>Damage photos</h3>
+            <p class="step-sub">Add clear photos of the damage — up to 6, JPG/PNG/WebP, 5 MB each.
+              You can also add more later from the claim page.</p>
+            <input type="file" id="photo-input" accept="image/jpeg,image/png,image/webp" multiple>
+            <p id="photo-error" class="message error hidden" role="alert"></p>
+            <div id="photo-preview" class="photo-grid"></div>
+          </div>
         </section>
 
         <section class="wizard-step hidden" data-step="4">
@@ -490,12 +579,13 @@
       <div class="card" style="text-align:center; margin-top:24px;">
         <div class="success-icon">✓</div>
         <h1>Claim submitted</h1>
-        <p class="sub" style="margin-bottom:22px">We've received your claim and will start the review.</p>
+        <p class="sub" id="success-sub" style="margin-bottom:22px">We've received your claim and will start the review.</p>
         <p style="margin:0 0 4px" class="muted">Your claim reference</p>
         <p style="font-family:ui-monospace,Consolas,monospace; font-size:1.3rem; font-weight:800; margin:0 0 18px" id="success-claim-id">—</p>
-        <div class="summary" style="grid-template-columns:1fr 1fr; margin-bottom:20px;">
+        <div class="summary" style="grid-template-columns:1fr 1fr 1fr; margin-bottom:20px;">
           <div class="stat"><span class="stat-value" id="success-status">—</span><span class="stat-label">Status</span></div>
           <div class="stat"><span class="stat-value" id="success-total">—</span><span class="stat-label">Repair estimate</span></div>
+          <div class="stat"><span class="stat-value" id="success-payout">—</span><span class="stat-label">Estimated payout</span></div>
         </div>
         <p id="success-next" style="font-size:.9rem; line-height:1.5; margin:0 0 22px"></p>
         <div style="display:flex; flex-wrap:wrap; gap:10px; justify-content:center;">
@@ -735,6 +825,12 @@
   let claimOptions = null;
   let wizardStep = 1;
   let verifiedPolicy = null;
+  let claimPhotos = [];
+  let photoPreviewUrls = [];
+
+  const PHOTO_LIMIT = 6;
+  const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+  const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
   const selectedType = () => {
     const checked = document.querySelector('input[name="wizard-type"]:checked');
@@ -840,6 +936,79 @@
         <input type="checkbox" value="${esc(doc.code)}">
         <span>${esc(doc.label)}${required.has(doc.code) ? ' <em class="req">required</em>' : ""}</span>
       </label>`).join("");
+  }
+
+  function setPhotoError(text) {
+    const el = $("#photo-error");
+    el.textContent = text || "";
+    el.classList.toggle("hidden", !text);
+  }
+
+  function photoFilesError(files, existing = 0) {
+    if (existing + files.length > PHOTO_LIMIT) {
+      const remaining = Math.max(PHOTO_LIMIT - existing, 0);
+      return `You can add up to ${PHOTO_LIMIT} photos per claim (${remaining} more allowed).`;
+    }
+    for (const file of files) {
+      if (!PHOTO_TYPES.includes((file.type || "").toLowerCase())) {
+        return `${file.name} is not a JPG, PNG or WebP image.`;
+      }
+      if (file.size > PHOTO_MAX_BYTES) {
+        return `${file.name} is larger than 5 MB.`;
+      }
+    }
+    return null;
+  }
+
+  function renderPhotoPreviews() {
+    photoPreviewUrls.forEach((url) => URL.revokeObjectURL(url));
+    photoPreviewUrls = [];
+    $("#photo-preview").innerHTML = claimPhotos.map((file, index) => {
+      const url = URL.createObjectURL(file);
+      photoPreviewUrls.push(url);
+      return `<div class="photo-thumb">
+        <img src="${url}" alt="${esc(file.name)}">
+        <button type="button" class="photo-remove" data-photo-index="${index}" title="Remove photo">×</button>
+      </div>`;
+    }).join("");
+    document.querySelectorAll("[data-photo-index]").forEach((button) => {
+      button.addEventListener("click", () => {
+        claimPhotos.splice(Number(button.dataset.photoIndex), 1);
+        renderPhotoPreviews();
+      });
+    });
+    const photosDoc = document.querySelector('#document-list input[value="PHOTOS"]');
+    if (photosDoc) photosDoc.checked = claimPhotos.length > 0;
+  }
+
+  function addPhotoFiles(fileList) {
+    const files = [...fileList];
+    const error = photoFilesError(files, claimPhotos.length);
+    $("#photo-input").value = "";
+    if (error) {
+      setPhotoError(error);
+      return;
+    }
+    setPhotoError("");
+    claimPhotos = claimPhotos.concat(files);
+    renderPhotoPreviews();
+  }
+
+  async function uploadClaimPhotos(claimId, files) {
+    const body = new FormData();
+    files.forEach((file) => body.append("photos", file));
+    const response = await fetch(
+      `${API_BASE}/api/customer/claims/${encodeURIComponent(claimId)}/photos`,
+      { method: "POST", credentials: "include", body }
+    );
+    let data = {};
+    try { data = await response.json(); } catch (_) { /* empty body */ }
+    if (response.status === 401) {
+      showAuth();
+      throw new Error("Please sign in to continue.");
+    }
+    if (!response.ok) throw new Error(data.error || "Photo upload failed.");
+    return data;
   }
 
   function renderCauses() {
@@ -985,6 +1154,10 @@
     renderStepOne();
     renderGarageOptions();
     renderDocuments();
+    claimPhotos = [];
+    $("#photo-input").value = "";
+    setPhotoError("");
+    renderPhotoPreviews();
     $("#garage-select").value = "";
     $("#cause-select").value = "collision";
 
@@ -1015,23 +1188,41 @@
         commercial_use: $("#decl-commercial").checked,
         cause: $("#cause-select").value,
       },
-      documents_submitted: [...document.querySelectorAll("#document-list input:checked")]
-        .map((el) => el.value),
+      documents_submitted: [...new Set([
+        ...[...document.querySelectorAll("#document-list input:checked")].map((el) => el.value),
+        ...(claimPhotos.length ? ["PHOTOS"] : []),
+      ])],
       estimate: result.items,
     };
     const button = $("#wizard-next");
     button.disabled = true;
+    button.textContent = "Submitting…";
     wizardError("");
     try {
       const data = await api("/api/customer/claims", {
         method: "POST",
         body: JSON.stringify(payload),
       });
+      let photoWarning = "";
+      if (claimPhotos.length) {
+        button.textContent = "Uploading photos…";
+        try {
+          await uploadClaimPhotos(data.claim.claim_id, claimPhotos);
+        } catch (error) {
+          photoWarning = error.message;
+        }
+      }
+      claimPhotos = [];
+      renderPhotoPreviews();
       showClaimSuccess(data.claim);
+      if (photoWarning) {
+        showToast(`Claim filed, but the photos were not uploaded: ${photoWarning}`);
+      }
     } catch (error) {
       wizardError(error.message);
     } finally {
       button.disabled = false;
+      button.textContent = wizardStep === WIZARD_LAST ? "Submit claim" : "Continue";
     }
   }
 
@@ -1043,6 +1234,20 @@
     $("#success-claim-id").textContent = claim.claim_id;
     $("#success-status").textContent = claim.status_label;
     $("#success-total").textContent = money(claim.estimate_total_inr);
+    $("#success-payout").textContent = claim.estimated_payable_inr != null && claim.status !== "REJECT_RECOMMENDED"
+      ? money(claim.estimated_payable_inr) : "—";
+    const successSub = $("#success-sub");
+    if (successSub) {
+      const messages = {
+        FAST_TRACK_APPROVED: "Good news — your claim has been approved.",
+        DOCS_PENDING: "We need a few documents before the review can continue.",
+        CUSTOMER_CONFIRMATION_PENDING: "Please review your estimated payout and no-claim bonus before deciding.",
+        MANUAL_REVIEW: "We've received your claim and started the review.",
+        SENIOR_REVIEW: "We've received your claim. A senior assessor will review it.",
+        REJECT_RECOMMENDED: "We've received your claim. Our team is making a final decision.",
+      };
+      successSub.textContent = messages[claim.status] || "We've received your claim. Here's what happens next.";
+    }
     $("#success-next").textContent = claim.next_action;
     $("#success-view-claim").dataset.claimId = claim.claim_id;
     successView.classList.remove("hidden");
@@ -1104,6 +1309,66 @@
 
     const cause = (data.declarations || {}).cause;
     const yesNo = (value) => value ? "Yes" : "No";
+    const photos = data.photos || [];
+    const photoCards = photos.map((photo) => `
+      <a class="photo-thumb" href="${API_BASE}${esc(photo.url)}" target="_blank" rel="noopener">
+        <img src="${API_BASE}${esc(photo.url)}" alt="${esc(photo.name)}" loading="lazy">
+      </a>`).join("");
+
+    const payout = claim.estimated_payable_inr;
+    const breakdown = claim.payable_breakdown || null;
+    // A rejection is only a recommendation until staff decide; showing a ₹0
+    // "estimate" would pre-empt that decision. The same applies when the
+    // engine's stored recommendation (including a backfilled one) is reject.
+    const showPayout = payout != null
+      && claim.status !== "REJECT_RECOMMENDED"
+      && claim.engine_status !== "REJECT_RECOMMENDED";
+    let payoutRows = "";
+    if (breakdown) {
+      if (breakdown.mode === "theft") {
+        payoutRows = `
+          <div class="row"><span>IDV (insured value)</span><span>${money(breakdown.idv_inr)}</span></div>
+          <div class="row"><span>Compulsory deductible</span><span>- ${money(breakdown.deductible_inr)}</span></div>`;
+      } else if (Array.isArray(breakdown.lines)) {
+        payoutRows = breakdown.lines.map((line) => `
+          <div class="row">
+            <span>${esc(line.item)} <small>${line.depreciation_percent ? `· ${line.depreciation_percent}% depreciation` : "· no depreciation"}</small></span>
+            <span>${money(line.after_depreciation_inr)}</span>
+          </div>`).join("");
+        payoutRows += `<div class="row"><span>Compulsory deductible</span><span>- ${money(breakdown.deductible_inr)}</span></div>`;
+      }
+    }
+    let payoutNote = "This is an estimate based on your repair estimate. The final amount is confirmed after the repair.";
+    if (breakdown && breakdown.mode === "theft") {
+      payoutNote = "For theft, the payout is your IDV minus the ₹1,000 compulsory deductible.";
+    } else if (breakdown && breakdown.zero_dep_applied) {
+      payoutNote = "Your zero-depreciation cover means no depreciation is taken off the parts. The ₹1,000 deductible is already included.";
+    }
+    if (claim.status === "FAST_TRACK_APPROVED") {
+      payoutNote = "This is the amount approved for your repair. It already reflects depreciation and the compulsory deductible.";
+    } else if (claim.status === "SETTLED") {
+      payoutNote = "This claim is settled. The amount below is the recorded payout.";
+    }
+    const payoutCard = showPayout ? `
+      <section class="track-card payout-hero">
+        <h2>${claim.status === "FAST_TRACK_APPROVED" ? "Approved payout" : "Estimated payout"}</h2>
+        <div class="payout-amount">${money(claim.approved_amount_inr != null ? claim.approved_amount_inr : payout)}</div>
+        <p class="payout-note">${esc(payoutNote)}</p>
+        ${payoutRows ? `<div class="payout-breakdown">${payoutRows}<div class="row total"><span>${claim.status === "FAST_TRACK_APPROVED" ? "Approved payout" : "Estimated payout"}</span><span>${money(payout)}</span></div></div>` : ""}
+        ${claim.ncb_at_stake_inr > 0 && claim.status === "CUSTOMER_CONFIRMATION_PENDING" ? `
+          <div class="ncb-callout">
+            <strong>Your no-claim bonus is at stake</strong>
+            If this claim is paid, your next renewal discount could drop to 0%, costing about ${money(claim.ncb_at_stake_inr)}. The estimated payout is ${money(payout)}. Please confirm with our team whether you want to go ahead.
+          </div>` : ""}
+      </section>` : "";
+
+    const photoUploader = data.can_upload_photos ? `
+      <div class="photo-add">
+        <input type="file" id="track-photo-input" accept="image/jpeg,image/png,image/webp" multiple>
+        <span class="hint">Add JPG, PNG or WebP damage photos, up to 5 MB each
+          (max ${esc(String(data.photo_limit || PHOTO_LIMIT))} per claim).</span>
+        <div id="track-photo-error" class="message error hidden" role="alert"></div>
+      </div>` : "";
 
     $("#track-body").innerHTML = `
       <div class="track-head">
@@ -1129,6 +1394,8 @@
             </div>
           </section>
 
+          ${payoutCard}
+
           <section class="track-card">
             <h2>Claim timeline</h2>
             <ul class="timeline">
@@ -1143,6 +1410,14 @@
           <section class="track-card">
             <h2>Documents${missing.length ? ` — ${missing.length} needed` : ""}</h2>
             <div class="doc-list">${documents}</div>
+          </section>
+
+          <section class="track-card">
+            <h2>Damage photos${photos.length ? ` (${photos.length})` : ""}</h2>
+            ${photos.length
+              ? `<div class="photo-grid">${photoCards}</div>`
+              : `<p class="photo-empty">No damage photos uploaded yet.</p>`}
+            ${photoUploader}
           </section>
 
           <section class="track-card">
@@ -1172,6 +1447,34 @@
           </section>
         </div>
       </div>`;
+
+    const photoInput = $("#track-photo-input");
+    if (photoInput) {
+      photoInput.addEventListener("change", async (event) => {
+        const files = [...event.target.files];
+        const errorBox = $("#track-photo-error");
+        errorBox.classList.add("hidden");
+        errorBox.textContent = "";
+        if (!files.length) return;
+        const error = photoFilesError(files, photos.length);
+        if (error) {
+          event.target.value = "";
+          errorBox.textContent = error;
+          errorBox.classList.remove("hidden");
+          return;
+        }
+        photoInput.disabled = true;
+        try {
+          await uploadClaimPhotos(claim.claim_id, files);
+          await openClaimTracking(claim.claim_id);
+          showToast("Photos uploaded.");
+        } catch (error) {
+          photoInput.disabled = false;
+          errorBox.textContent = error.message;
+          errorBox.classList.remove("hidden");
+        }
+      });
+    }
   }
 
   async function openClaimTracking(claimId) {
@@ -1225,6 +1528,7 @@
     dashboardView.classList.remove("hidden");
   });
   $("#wizard-back").addEventListener("click", () => goToStep(wizardStep - 1));
+  $("#photo-input").addEventListener("change", (event) => addPhotoFiles(event.target.files));
 
   ["#wiz-policy-no", "#wiz-reg-no"].forEach((selector) => {
     $(selector).addEventListener("input", resetVerifiedPolicy);

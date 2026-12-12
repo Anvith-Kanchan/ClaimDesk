@@ -16,12 +16,14 @@ import argparse
 import json
 import os
 import secrets
+import shutil
 import sys
 from datetime import datetime, timezone
 
 import bcrypt
 
 import db
+import engine
 
 SOURCES = ("policies.json", "garages.json", "seed_claims.json")
 
@@ -124,12 +126,7 @@ def seed_claims(conn):
                 description = excluded.description,
                 declarations = excluded.declarations,
                 documents_submitted = excluded.documents_submitted,
-                estimate = excluded.estimate,
-                status = excluded.status,
-                status_updated_at = excluded.status_updated_at,
-                reminders_sent = excluded.reminders_sent,
-                last_reminder_at = excluded.last_reminder_at,
-                approved_amount_inr = excluded.approved_amount_inr
+                estimate = excluded.estimate
             """,
             (
                 claim["claim_id"],
@@ -158,14 +155,20 @@ def seed_claim_events(conn):
 
     Every seeded claim records when it was reported and when its status last
     changed. We do not know any intermediate states, so none are invented.
-    Re-running replaces only the seeded claims' events; events for claims
-    created in the app are untouched.
+    If a seeded claim already has events, they are left alone: an adjuster may
+    have added a real status update since the last seed, and a restart must not
+    erase it. A reset deletes the claims first, so this runs fresh.
     """
     data = load_json("seed_claims.json")
     count = 0
     for claim in data.get("claims", []):
         claim_id = claim["claim_id"]
-        conn.execute("DELETE FROM claim_status_events WHERE claim_id = ?", (claim_id,))
+        existing = conn.execute(
+            "SELECT COUNT(*) FROM claim_status_events WHERE claim_id = ?",
+            (claim_id,),
+        ).fetchone()[0]
+        if existing:
+            continue
         reported_at = claim.get("reported_at")
         if not reported_at:
             continue
@@ -225,10 +228,14 @@ def seed_demo_admin(conn):
 def clear_seeded_tables(conn):
     """Remove seeded data (not user accounts) so files can be reloaded cleanly."""
     conn.execute("DELETE FROM policy_links")
+    conn.execute("DELETE FROM notifications")
     conn.execute("DELETE FROM claim_status_events")
+    conn.execute("DELETE FROM claim_photos")
     conn.execute("DELETE FROM claims")
     conn.execute("DELETE FROM garages")
     conn.execute("DELETE FROM policies")
+    # Claims are cleared, so their uploaded photos have no owner any more.
+    shutil.rmtree(db.UPLOAD_DIR, ignore_errors=True)
 
 
 def seed_all(conn, reset=False):
@@ -236,20 +243,25 @@ def seed_all(conn, reset=False):
     db.init_db(conn)
     if reset:
         clear_seeded_tables(conn)
-    return {
+    loaded = {
         "policies": seed_policies(conn),
         "garages": seed_garages(conn),
         "claims": seed_claims(conn),
         "claim_status_events": seed_claim_events(conn),
         "demo_admin": seed_demo_admin(conn),
     }
+    # Seeded claims predate the rules engine, so give them a stored
+    # recommendation now. This is idempotent and only fills engine columns, so
+    # restarting never rewrites an adjuster's status or the claim's history.
+    loaded["engine_decisions"] = len(engine.backfill_decisions(conn))
+    return loaded
 
 
 def table_counts(conn):
     return {
         table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
         for table in ("users", "sessions", "policies", "garages", "claims",
-                      "claim_status_events", "policy_links")
+                      "claim_status_events", "notifications", "policy_links")
     }
 
 
@@ -276,6 +288,7 @@ def main(argv=None):
     print(f"ClaimDesk seed ({mode}) -> {db.DB_PATH}")
     for table in ("policies", "garages", "claims", "claim_status_events"):
         print(f"  {table:<18} loaded {loaded[table]:>3}  | rows now {counts[table]:>3}")
+    print(f"  engine decisions        filled {loaded['engine_decisions']:>3}")
     print(f"  users kept {counts['users']:>16}  | sessions {counts['sessions']:>3}"
           f"  | policy links {counts['policy_links']}")
     if loaded["demo_admin"]:

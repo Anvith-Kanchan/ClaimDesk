@@ -8,7 +8,12 @@ import sqlite3
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(BASE_DIR, "data")
-DB_PATH = os.path.join(DATA_DIR, "claimdesk.db")
+# The overrides let tests (and throwaway demos) run against a scratch database
+# without ever touching the real one. Defaults are unchanged.
+DB_PATH = os.environ.get("CLAIMDESK_DB") or os.path.join(DATA_DIR, "claimdesk.db")
+# Uploaded damage photos are kept next to the database so a restart or a
+# database copy carries the evidence with it.
+UPLOAD_DIR = os.environ.get("CLAIMDESK_UPLOADS") or os.path.join(DATA_DIR, "uploads")
 
 
 def connect():
@@ -80,7 +85,21 @@ def init_db(conn):
             status_updated_at   TEXT,
             reminders_sent      INTEGER DEFAULT 0,
             last_reminder_at    TEXT,
-            approved_amount_inr INTEGER
+            approved_amount_inr INTEGER,
+            -- Level 2 engine output. Kept on the claim so the ops desk can
+            -- explain the decision long after the fresh API response is gone.
+            flags               TEXT,
+            estimated_payable_inr INTEGER,
+            triage_rule         TEXT,
+            triage_reason       TEXT,
+            payable_breakdown   TEXT,
+            ncb_at_stake_inr    INTEGER,
+            -- What the rules engine recommended, kept apart from the
+            -- operational status an adjuster owns. A backfill can fill this
+            -- in for old claims without touching the claim's real state.
+            engine_status       TEXT,
+            engine_evaluated_at TEXT,
+            sla_breach_sent_at  TEXT
         );
 
         CREATE INDEX IF NOT EXISTS idx_claims_policy ON claims(policy_no);
@@ -102,6 +121,35 @@ def init_db(conn):
         CREATE INDEX IF NOT EXISTS idx_status_events_claim
             ON claim_status_events(claim_id, created_at);
 
+        -- Damage photos the customer attached. Files live under data/uploads;
+        -- the row keeps the metadata needed to show them to staff.
+        CREATE TABLE IF NOT EXISTS claim_photos (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            claim_id      TEXT NOT NULL REFERENCES claims(claim_id) ON DELETE CASCADE,
+            stored_name   TEXT NOT NULL,
+            original_name TEXT NOT NULL,
+            content_type  TEXT NOT NULL,
+            size_bytes    INTEGER NOT NULL,
+            uploaded_at   TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_claim_photos_claim
+            ON claim_photos(claim_id, id);
+
+        -- Level 2 outbox. Nothing leaves the app automatically; the customer
+        -- and ops apps read this table to see what the rules engine would send.
+        CREATE TABLE IF NOT EXISTS notifications (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            claim_id    TEXT REFERENCES claims(claim_id) ON DELETE CASCADE,
+            audience    TEXT NOT NULL,
+            template    TEXT NOT NULL,
+            payload     TEXT,
+            created_at  TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_notifications_claim
+            ON notifications(claim_id, id);
+
         CREATE TABLE IF NOT EXISTS policy_links (
             user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             policy_no   TEXT NOT NULL REFERENCES policies(policy_no),
@@ -118,6 +166,16 @@ def init_db(conn):
     # Older events stay unattributed; we never backfill an actor we did not see.
     ensure_column(conn, "claim_status_events", "actor_user_id", "INTEGER")
     ensure_column(conn, "claim_status_events", "actor_name", "TEXT")
+    # Level 2 engine output, added in place for databases created before it.
+    ensure_column(conn, "claims", "flags", "TEXT")
+    ensure_column(conn, "claims", "estimated_payable_inr", "INTEGER")
+    ensure_column(conn, "claims", "triage_rule", "TEXT")
+    ensure_column(conn, "claims", "triage_reason", "TEXT")
+    ensure_column(conn, "claims", "payable_breakdown", "TEXT")
+    ensure_column(conn, "claims", "ncb_at_stake_inr", "INTEGER")
+    ensure_column(conn, "claims", "engine_status", "TEXT")
+    ensure_column(conn, "claims", "engine_evaluated_at", "TEXT")
+    ensure_column(conn, "claims", "sla_breach_sent_at", "TEXT")
 
 
 def ensure_column(conn, table, column, ddl):

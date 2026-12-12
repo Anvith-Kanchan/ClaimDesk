@@ -17,17 +17,20 @@ import bcrypt
 from flask import Flask, g, jsonify, redirect, request, send_from_directory, url_for
 
 import server as backend
+import engine
 
 OPS_DIR = os.path.join(backend.BASE_DIR, "ops")
 OPS_COOKIE = "cd_ops_session"  # deliberately separate from the customer cookie
 OPS_SESSION_DAYS = backend.SESSION_DAYS
 
-# The only writes this app makes. No triage engine, no automatic decisions.
+# The staff actions this app allows. Triage itself runs in the backend when a
+# claim is filed; ops only reviews the stored decision and moves the claim on.
 # Each entry lists the statuses an adjuster may move a claim to, and the plain
 # label shown on the action button.
 TRANSITIONS = {
     "SUBMITTED": [
         ("MANUAL_REVIEW", "Send for review"),
+        ("FAST_TRACK_APPROVED", "Approve claim"),
         ("DOCS_PENDING", "Request documents"),
     ],
     "DOCS_PENDING": [
@@ -51,6 +54,7 @@ TRANSITIONS = {
     "CUSTOMER_CONFIRMATION_PENDING": [
         ("SETTLED", "Mark settled"),
     ],
+    "AUTO_CLOSED": [],
     "SETTLED": [],
     "REJECTED": [],
 }
@@ -60,7 +64,7 @@ NEEDS_ACTION = {
     "CUSTOMER_CONFIRMATION_PENDING", "REJECT_RECOMMENDED",
 }
 APPROVED = {"FAST_TRACK_APPROVED"}
-CLOSED = {"SETTLED", "REJECTED"}
+CLOSED = {"SETTLED", "REJECTED", "AUTO_CLOSED"}
 
 app = Flask(__name__, static_folder=None)
 
@@ -182,6 +186,49 @@ def detail_payload(conn, claim):
         for status, label in TRANSITIONS.get(claim["status"], [])
     ]
 
+    flags = json.loads(claim["flags"] or "[]")
+    breakdown = json.loads(claim["payable_breakdown"] or "null")
+    outbox = [
+        {
+            "id": row["id"],
+            "audience": row["audience"],
+            "template": row["template"],
+            "created_at": row["created_at"],
+            "payload": json.loads(row["payload"] or "{}"),
+        }
+        for row in conn.execute(
+            "SELECT id, audience, template, payload, created_at FROM notifications "
+            "WHERE claim_id = ? ORDER BY id DESC LIMIT 12",
+            (claim["claim_id"],),
+        ).fetchall()
+    ]
+    decision = None
+    if claim["triage_rule"]:
+        recommended_status = backend.column(claim, "engine_status")
+        recommended_meta = backend.STATUS_META.get(recommended_status or "", {})
+        current_meta = backend.STATUS_META.get(claim["status"], {})
+        decision = {
+            "rule": claim["triage_rule"],
+            "reason": claim["triage_reason"],
+            "flags": flags,
+            "estimated_payable_inr": claim["estimated_payable_inr"],
+            "ncb_at_stake_inr": claim["ncb_at_stake_inr"],
+            "breakdown": breakdown,
+            "missing_documents": claim_out["missing_documents"],
+            # Recommendation and reality are shown side by side. The engine
+            # never gets to relabel a status an adjuster has since set.
+            "recommended_status": recommended_status,
+            "recommended_status_label": recommended_meta.get(
+                "label", recommended_status or ""
+            ),
+            "current_status": claim["status"],
+            "current_status_label": current_meta.get("label", claim["status"]),
+            "agrees_with_current_status": bool(
+                recommended_status and recommended_status == claim["status"]
+            ),
+            "evaluated_at": backend.column(claim, "engine_evaluated_at"),
+        }
+
     return {
         "claim": claim_out,
         "status_summary": backend.PLAIN_STATUS.get(claim["status"], claim_out["next_action"]),
@@ -198,12 +245,18 @@ def detail_payload(conn, claim):
             "end_date": claim["cover_end"],
         },
         "documents": documents,
+        "photos": [
+            backend.photo_out(row, f"/api/ops/claims/{claim['claim_id']}/photos")
+            for row in backend.claim_photos(conn, claim["claim_id"])
+        ],
         "declarations": declarations,
         "estimate": estimate,
         "timeline": timeline,
         "timeline_source": timeline_source,
         "allowed_transitions": transitions,
         "note_required": True,
+        "decision": decision,
+        "outbox": outbox,
     }
 
 
@@ -292,6 +345,12 @@ def queue():
         ).fetchall()
         policies = conn.execute("SELECT * FROM policies").fetchall()
         policy_map = {row["policy_no"]: dict(row) for row in policies}
+        photo_counts = {
+            row["claim_id"]: row["n"]
+            for row in conn.execute(
+                "SELECT claim_id, COUNT(*) AS n FROM claim_photos GROUP BY claim_id"
+            )
+        }
 
     items = []
     counts = {"all": 0, "needs_action": 0, "approved": 0, "closed": 0}
@@ -301,6 +360,7 @@ def queue():
         item["holder_email"] = claim["user_email"]
         item["group"] = queue_group(claim["status"])
         item["missing_count"] = len(item["missing_documents"])
+        item["photo_count"] = photo_counts.get(claim["claim_id"], 0)
         counts["all"] += 1
         counts[item["group"]] += 1
         items.append(item)
@@ -317,6 +377,25 @@ def claim_detail(claim_id):
             return jsonify({"error": "Claim not found."}), 404
         payload = detail_payload(conn, claim)
     return jsonify(payload)
+
+
+@app.get("/api/ops/claims/<claim_id>/photos/<int:photo_id>")
+@require_ops
+def ops_claim_photo(claim_id, photo_id):
+    """Serve one damage photo to a signed-in claims adjuster."""
+    with backend.db() as conn:
+        row = conn.execute(
+            "SELECT * FROM claim_photos WHERE claim_id = ? AND id = ?",
+            (claim_id, photo_id),
+        ).fetchone()
+    if row is None:
+        return jsonify({"error": "Photo not found."}), 404
+    return send_from_directory(
+        os.path.join(backend.UPLOAD_DIR, row["claim_id"]),
+        row["stored_name"],
+        mimetype=row["content_type"],
+        max_age=0,
+    )
 
 
 @app.post("/api/ops/claims/<claim_id>/status")
@@ -341,11 +420,30 @@ def update_status(claim_id):
         if len(note) > 280:
             return jsonify({"error": "Keep the note under 280 characters."}), 400
 
-        updated_at = backend.now_utc().isoformat(timespec="seconds")
-        conn.execute(
-            "UPDATE claims SET status = ?, status_updated_at = ? WHERE claim_id = ?",
-            (desired, updated_at, claim_id),
-        )
+        approved_amount = None
+        if desired == "FAST_TRACK_APPROVED":
+            raw_amount = body.get("approved_amount_inr")
+            try:
+                approved_amount = int(raw_amount)
+            except (TypeError, ValueError):
+                return jsonify({"error": "Enter the approved payout amount in rupees."}), 400
+            if approved_amount <= 0:
+                return jsonify({"error": "The approved amount must be greater than zero."}), 400
+            if approved_amount > 100_000_000:
+                return jsonify({"error": "That approved amount looks too high."}), 400
+
+        updated_at = engine.iso_ts(engine.now_ist())
+        if approved_amount is None:
+            conn.execute(
+                "UPDATE claims SET status = ?, status_updated_at = ? WHERE claim_id = ?",
+                (desired, updated_at, claim_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE claims SET status = ?, status_updated_at = ?, approved_amount_inr = ? "
+                "WHERE claim_id = ?",
+                (desired, updated_at, approved_amount, claim_id),
+            )
         backend.record_status_event(
             conn, claim_id, desired, note, updated_at,
             actor_user_id=g.ops_user["id"], actor_name=g.ops_user["name"],

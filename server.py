@@ -1,13 +1,13 @@
 """ClaimDesk API server.
 
-Implemented so far:
+Implemented:
   * customer sign-up / sign-in / sign-out and server-side sessions
   * reference data (policies, garages, seeded claims) loaded into SQLite
   * one-time policy linking (proves policy ownership to a signed-in customer)
   * customer dashboard feed (active claims, next actions, history)
-  * customer claim filing (validated intake saved against a linked policy)
-
-Not implemented yet: the status/triage rules engine, the ops app.
+  * customer claim filing and immediate Level 2 claim triage
+  * ops queue, claim details and audited status changes
+  * deterministic rules engine and SLA processing
 Passwords are stored only as bcrypt hashes in SQLite (data/claimdesk.db).
 The browser holds only an opaque session token in an HttpOnly cookie.
 """
@@ -24,8 +24,9 @@ from datetime import date, datetime, timedelta, timezone
 import bcrypt
 from flask import Flask, g, jsonify, request, send_from_directory
 
-from db import BASE_DIR, connect as connect_db
+from db import BASE_DIR, UPLOAD_DIR, connect as connect_db
 from seed import seed_all
+import engine
 
 SESSION_COOKIE = "cd_session"
 SESSION_DAYS = 7
@@ -44,13 +45,9 @@ CUSTOMER_ORIGINS = {
     if origin.strip()
 }
 
-# Documents each claim type needs. Drives "next action" hints on the dashboard.
-REQUIRED_DOCS = {
-    "accident": ["RC", "DRIVING_LICENCE", "REPAIR_ESTIMATE", "PHOTOS"],
-    "glass": ["RC", "PHOTOS", "REPAIR_ESTIMATE"],
-    "flood": ["RC", "PHOTOS", "REPAIR_ESTIMATE"],
-    "theft": ["RC", "DRIVING_LICENCE", "FIR", "BOTH_KEYS"],
-}
+# Documents each claim type needs. Kept in the rules engine so the API, UI
+# hints and the Level 2 document check can never disagree.
+REQUIRED_DOCS = engine.REQUIRED_DOCS
 
 DOC_LABELS = {
     "RC": "Registration certificate",
@@ -61,6 +58,16 @@ DOC_LABELS = {
     "BOTH_KEYS": "Both vehicle keys",
 }
 
+# Damage photos. Files are written under data/uploads/<claim_id>/ and served
+# only through session-protected routes, never as public static files.
+PHOTO_MAX_BYTES = 5 * 1024 * 1024
+PHOTO_MAX_PER_CLAIM = 6
+PHOTO_TYPES = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+}
+
 CLAIM_TYPE_LABELS = {
     "accident": "Accident",
     "glass": "Glass damage",
@@ -69,7 +76,7 @@ CLAIM_TYPE_LABELS = {
 }
 
 ALLOWED_CLAIM_TYPES = ["accident", "glass", "flood", "theft"]
-ALLOWED_PART_TYPES = ["metal", "plastic", "paint", "glass", "labour", "total"]
+ALLOWED_PART_TYPES = ["metal", "plastic", "rubber", "fibreglass", "paint", "glass", "labour", "total"]
 ALLOWED_CAUSES = ["collision", "theft", "flood", "mechanical_breakdown", "other"]
 
 # label/tone flag: tone is consumed by the customer UI badge colours.
@@ -83,6 +90,7 @@ STATUS_META = {
     "REJECT_RECOMMENDED": {"label": "Decision pending", "tone": "bad", "closed": False},
     "SETTLED": {"label": "Settled", "tone": "good", "closed": True},
     "REJECTED": {"label": "Rejected", "tone": "bad", "closed": True},
+    "AUTO_CLOSED": {"label": "Auto-closed", "tone": "muted", "closed": True},
 }
 
 # One plain-language sentence per status. This explains the recorded state
@@ -97,6 +105,7 @@ PLAIN_STATUS = {
     "REJECT_RECOMMENDED": "A final decision is being made on your claim.",
     "SETTLED": "Your claim is settled and the payment has been completed.",
     "REJECTED": "This claim was not approved. No payment has been made.",
+    "AUTO_CLOSED": "This claim was closed automatically because the documents we asked for did not arrive.",
 }
 
 app = Flask(__name__, static_folder=None)
@@ -207,6 +216,41 @@ def public_user(row):
     return {"id": row["id"], "name": row["name"], "email": row["email"]}
 
 
+# ---- damage photo helpers ----------------------------------------------
+
+def sniff_image_type(data):
+    """Return the real image type from magic bytes, or None for anything else.
+
+    The browser-supplied content type is not trusted: a renamed text file must
+    not be stored and later served as an image.
+    """
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def claim_photos(conn, claim_id):
+    return conn.execute(
+        "SELECT * FROM claim_photos WHERE claim_id = ? ORDER BY id",
+        (claim_id,),
+    ).fetchall()
+
+
+def photo_out(row, url_prefix):
+    return {
+        "id": row["id"],
+        "name": row["original_name"],
+        "content_type": row["content_type"],
+        "size_bytes": row["size_bytes"],
+        "uploaded_at": row["uploaded_at"],
+        "url": f"{url_prefix}/{row['id']}",
+    }
+
+
 # ---- dashboard shaping -------------------------------------------------
 
 def missing_documents(claim_type, submitted):
@@ -219,7 +263,7 @@ def next_action(status, missing):
         if missing:
             labels = ", ".join(DOC_LABELS.get(doc, doc) for doc in missing)
             return f"Upload the missing documents: {labels}."
-        return "We asked for documents earlier — please upload them to move ahead."
+        return "Thanks — we have your documents. Our team will continue the review."
     return {
         "SUBMITTED": "We've received your claim — our team will review it shortly.",
         "MANUAL_REVIEW": "Our claims team is reviewing it — no action needed from you.",
@@ -229,6 +273,7 @@ def next_action(status, missing):
         "REJECT_RECOMMENDED": "A final decision is pending on your claim.",
         "SETTLED": "Payment completed.",
         "REJECTED": "This claim was not approved. Contact support if you need help.",
+        "AUTO_CLOSED": "This claim was closed automatically because the requested documents were not uploaded.",
     }.get(status, "We will update you as your claim progresses.")
 
 
@@ -253,10 +298,6 @@ STATUS_GUIDANCE = {
         "A senior assessor gives the claim a second review.",
         "We will update the status when the decision is made.",
     ],
-    "FAST_TRACK_APPROVED": [
-        "Book the repair at your selected garage.",
-        "The approved amount is settled after the repair is confirmed.",
-    ],
     "CUSTOMER_CONFIRMATION_PENDING": [
         "Review and confirm the repair estimate with us.",
         "We proceed to approval and settlement once you confirm.",
@@ -267,7 +308,16 @@ STATUS_GUIDANCE = {
     ],
     "SETTLED": ["This claim is complete — no further action is needed from you."],
     "REJECTED": ["This claim is closed. Contact support if you need it reviewed."],
+    "AUTO_CLOSED": [
+        "This claim was closed automatically after the document reminders expired.",
+        "Contact support if you still want the claim reviewed.",
+    ],
 }
+
+
+def column(row, name, default=None):
+    """Read a column that may not exist on a very old database row."""
+    return row[name] if name in row.keys() else default
 
 
 def serialize_claim(claim, policy_map):
@@ -277,6 +327,10 @@ def serialize_claim(claim, policy_map):
     missing = missing_documents(claim["claim_type"], submitted)
     estimate_total = sum(int(item.get("amount_inr", 0)) for item in estimate)
     policy = policy_map.get(claim["policy_no"], {})
+    flags = json.loads(column(claim, "flags") or "[]")
+    breakdown = json.loads(column(claim, "payable_breakdown") or "null")
+    engine_status = column(claim, "engine_status")
+    engine_meta = STATUS_META.get(engine_status) if engine_status else None
     return {
         "claim_id": claim["claim_id"],
         "claim_type": claim["claim_type"],
@@ -299,6 +353,21 @@ def serialize_claim(claim, policy_map):
         "estimate_total_inr": estimate_total,
         "approved_amount_inr": claim["approved_amount_inr"],
         "status_updated_at": claim["status_updated_at"],
+        # Level 2 decision, preserved for both apps to explain later.
+        "flags": flags,
+        "estimated_payable_inr": column(claim, "estimated_payable_inr"),
+        "triage_rule": column(claim, "triage_rule"),
+        "triage_reason": column(claim, "triage_reason"),
+        "ncb_at_stake_inr": column(claim, "ncb_at_stake_inr"),
+        "payable_breakdown": breakdown,
+        # The engine's recommendation is stored separately from the operational
+        # status so a later adjuster decision is never presented as machine-made.
+        "engine_status": engine_status,
+        "engine_status_label": engine_meta["label"] if engine_meta else None,
+        "engine_evaluated_at": column(claim, "engine_evaluated_at"),
+        "engine_agrees_with_status": bool(
+            engine_status and engine_status == claim["status"]
+        ),
     }
 
 
@@ -537,7 +606,7 @@ def claim_options():
             }
             for row in garage_rows
         ],
-        "today": now_utc().date().isoformat(),
+        "today": engine.now_ist().date().isoformat(),
     })
 
 
@@ -567,7 +636,7 @@ def create_customer_claim():
         incident = date.fromisoformat(incident_raw)
     except ValueError:
         return jsonify({"error": "Enter the incident date as YYYY-MM-DD."}), 400
-    if incident > now_utc().date():
+    if incident > engine.now_ist().date():
         return jsonify({"error": "The incident date cannot be in the future."}), 400
 
     garage_id = str(body.get("garage_id", "")).strip()
@@ -625,7 +694,7 @@ def create_customer_claim():
     if total > 100_000_000:
         return jsonify({"error": "The total estimate is too large to submit online."}), 400
 
-    reported_at = now_utc().isoformat(timespec="seconds")
+    reported_at = engine.iso_ts(engine.now_ist())
     with db() as conn:
         claim_id = next_claim_id(conn)
         conn.execute(
@@ -651,6 +720,19 @@ def create_customer_claim():
         )
         record_status_event(conn, claim_id, "SUBMITTED", "Claim filed.", reported_at)
 
+        # Level 2: triage immediately, using the same engine the API uses.
+        claim_row = conn.execute(
+            "SELECT * FROM claims WHERE claim_id = ?", (claim_id,)
+        ).fetchone()
+        decision = engine.triage(conn, claim_row, policy)
+        engine.apply_result(conn, claim_id, decision, reported_at)
+        if decision["status"] != "SUBMITTED":
+            record_status_event(
+                conn, claim_id, decision["status"],
+                decision["customer_note"], reported_at,
+            )
+        engine.record_notifications(conn, decision, reported_at)
+
     return jsonify({
         "claim": {
             "claim_id": claim_id,
@@ -659,12 +741,125 @@ def create_customer_claim():
             "claim_type_label": CLAIM_TYPE_LABELS[claim_type],
             "incident_date": incident.isoformat(),
             "reported_at": reported_at,
-            "status": "SUBMITTED",
-            "status_label": STATUS_META["SUBMITTED"]["label"],
+            "status": decision["status"],
+            "status_label": STATUS_META.get(decision["status"], {}).get("label", decision["status"]),
+            "status_tone": STATUS_META.get(decision["status"], {}).get("tone", "muted"),
             "estimate_total_inr": total,
-            "next_action": next_action("SUBMITTED", []),
+            "estimated_payable_inr": decision["estimated_payable_inr"],
+            "flags": decision["flags"],
+            "triage_rule": decision["triage_rule"],
+            "triage_reason": decision["triage_reason"],
+            "missing_documents": decision["missing_documents"],
+            "notifications": decision["notifications"],
+            "next_action": next_action(decision["status"], decision["missing_documents"]),
         }
     }), 201
+
+
+# ---- customer damage photos --------------------------------------------
+
+@app.post("/api/customer/claims/<claim_id>/photos")
+@require_session
+def upload_claim_photos(claim_id):
+    """Attach up to six JPG/PNG/WebP photos to a claim the customer filed."""
+    with db() as conn:
+        claim = conn.execute(
+            "SELECT claim_id, user_id, documents_submitted FROM claims WHERE claim_id = ?",
+            (claim_id,),
+        ).fetchone()
+        if claim is None:
+            return jsonify({"error": "Claim not found."}), 404
+        if claim["user_id"] != g.user["id"]:
+            return jsonify({"error": "You can only add photos to your own claim."}), 403
+        existing = conn.execute(
+            "SELECT COUNT(*) FROM claim_photos WHERE claim_id = ?",
+            (claim["claim_id"],),
+        ).fetchone()[0]
+
+    files = [f for f in request.files.getlist("photos") if f and f.filename]
+    if not files:
+        return jsonify({"error": "Choose at least one photo to upload."}), 400
+    if existing + len(files) > PHOTO_MAX_PER_CLAIM:
+        remaining = max(PHOTO_MAX_PER_CLAIM - existing, 0)
+        return jsonify({
+            "error": f"You can add {remaining} more photo(s) to this claim "
+                     f"(limit {PHOTO_MAX_PER_CLAIM})."
+        }), 400
+
+    # Read and validate everything before writing, so one bad file never
+    # leaves a half-uploaded set behind.
+    pending = []
+    for file in files:
+        name = os.path.basename(file.filename)[:120] or "photo"
+        data = file.read(PHOTO_MAX_BYTES + 1)
+        if not data:
+            return jsonify({"error": f"{name} is empty."}), 400
+        if len(data) > PHOTO_MAX_BYTES:
+            return jsonify({"error": f"{name} is larger than 5 MB."}), 413
+        content_type = sniff_image_type(data)
+        if content_type is None:
+            return jsonify({
+                "error": f"{name} is not a JPG, PNG or WebP image."
+            }), 400
+        pending.append((name, content_type, data))
+
+    folder = os.path.join(UPLOAD_DIR, claim["claim_id"])
+    os.makedirs(folder, exist_ok=True)
+    uploaded_at = now_utc().isoformat(timespec="seconds")
+
+    with db() as conn:
+        for name, content_type, data in pending:
+            stored_name = secrets.token_hex(16) + PHOTO_TYPES[content_type]
+            with open(os.path.join(folder, stored_name), "wb") as handle:
+                handle.write(data)
+            conn.execute(
+                "INSERT INTO claim_photos "
+                "(claim_id, stored_name, original_name, content_type, size_bytes, uploaded_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (claim["claim_id"], stored_name, name, content_type,
+                 len(data), uploaded_at),
+            )
+
+        # A real uploaded photo means the "Photos" document is no longer missing.
+        submitted = json.loads(claim["documents_submitted"] or "[]")
+        if "PHOTOS" not in submitted:
+            submitted.append("PHOTOS")
+            conn.execute(
+                "UPDATE claims SET documents_submitted = ? WHERE claim_id = ?",
+                (json.dumps(submitted), claim["claim_id"]),
+            )
+        rows = claim_photos(conn, claim["claim_id"])
+
+    prefix = f"/api/customer/claims/{claim['claim_id']}/photos"
+    return jsonify({
+        "photos": [photo_out(row, prefix) for row in rows],
+        "count": len(rows),
+        "limit": PHOTO_MAX_PER_CLAIM,
+    }), 201
+
+
+@app.get("/api/customer/claims/<claim_id>/photos/<int:photo_id>")
+@require_session
+def customer_claim_photo(claim_id, photo_id):
+    """Serve one photo to the customer who filed the claim."""
+    with db() as conn:
+        claim = conn.execute(
+            "SELECT user_id FROM claims WHERE claim_id = ?", (claim_id,)
+        ).fetchone()
+        row = conn.execute(
+            "SELECT * FROM claim_photos WHERE claim_id = ? AND id = ?",
+            (claim_id, photo_id),
+        ).fetchone()
+    if claim is None or row is None:
+        return jsonify({"error": "Photo not found."}), 404
+    if claim["user_id"] != g.user["id"]:
+        return jsonify({"error": "You can only view photos on your own claim."}), 403
+    return send_from_directory(
+        os.path.join(UPLOAD_DIR, row["claim_id"]),
+        row["stored_name"],
+        mimetype=row["content_type"],
+        max_age=0,
+    )
 
 
 # ---- status history ----------------------------------------------------
@@ -759,6 +954,7 @@ def customer_claim_detail(claim_id):
             "WHERE claim_id = ? ORDER BY created_at, id",
             (claim_id,),
         ).fetchall()
+        photo_rows = claim_photos(conn, claim_id)
 
     if claim is None:
         return jsonify({"error": "Claim not found."}), 404
@@ -800,6 +996,12 @@ def customer_claim_detail(claim_id):
         "documents": documents,
         "declarations": declarations,
         "estimate": estimate,
+        "photos": [
+            photo_out(row, f"/api/customer/claims/{claim['claim_id']}/photos")
+            for row in photo_rows
+        ],
+        "can_upload_photos": claim["user_id"] == g.user["id"],
+        "photo_limit": PHOTO_MAX_PER_CLAIM,
         "timeline": timeline,
         "timeline_source": timeline_source,
         "guidance": STATUS_GUIDANCE.get(claim["status"], []),
@@ -813,11 +1015,204 @@ def protected_check():
     return jsonify({"ok": True, "user_id": g.user["id"]})
 
 
+# ---- Level 2 API contract (judges and automated tests) ------------------
+# These endpoints are intentionally unauthenticated: the brief's test script
+# calls them directly against the backend on the laptop. They never expose
+# customer credentials or sessions.
+
+def _api_policy(conn, policy_no):
+    """Find a policy by number, tolerating case and surrounding spaces."""
+    row = conn.execute(
+        "SELECT * FROM policies WHERE UPPER(policy_no) = UPPER(?)",
+        (str(policy_no or "").strip(),),
+    ).fetchone()
+    return row
+
+
+def _clean_api_claim(body, conn):
+    """Validate and normalise one claim object from practice_claims.json."""
+    policy_no = str(body.get("policy_no", "")).strip()
+    policy = _api_policy(conn, policy_no)
+    if policy is None:
+        return None, "Unknown policy_no."
+    policy_no = policy["policy_no"]
+
+    claim_type = str(body.get("claim_type", "")).strip().lower()
+    if claim_type not in ALLOWED_CLAIM_TYPES:
+        return None, "Unknown claim_type."
+
+    incident = engine.parse_date(body.get("incident_date"))
+    if incident is None:
+        return None, "incident_date must be YYYY-MM-DD."
+    reported = engine.parse_datetime(body.get("reported_at")) or engine.now_ist()
+
+    garage_id = str(body.get("garage_id", "")).strip()
+    declarations = body.get("declarations")
+    if not isinstance(declarations, dict):
+        declarations = {}
+    documents = body.get("documents_submitted")
+    if not isinstance(documents, list):
+        documents = []
+    documents = list(dict.fromkeys(str(doc) for doc in documents))
+
+    estimate = body.get("estimate")
+    if not isinstance(estimate, list):
+        estimate = []
+    clean_estimate = []
+    for line in estimate[:100]:
+        if not isinstance(line, dict):
+            continue
+        try:
+            amount = int(line.get("amount_inr", 0))
+        except (TypeError, ValueError):
+            amount = 0
+        if amount <= 0:
+            continue
+        item = str(line.get("item", "")).strip() or str(line.get("part_type", "")).strip() or "Repair item"
+        part_type = str(line.get("part_type", "")).strip().lower()
+        clean_estimate.append({
+            "item": item[:120],
+            "part_type": part_type,
+            "amount_inr": amount,
+        })
+
+    claim_id = str(body.get("claim_id", "")).strip() or None
+    return {
+        "claim_id": claim_id,
+        "policy_no": policy_no,
+        "claim_type": claim_type,
+        "incident_date": incident.isoformat(),
+        "reported_at": engine.iso_ts(reported),
+        "garage_id": garage_id,
+        "description": str(body.get("description", "")).strip()[:2000],
+        "declarations": declarations,
+        "documents_submitted": documents,
+        "estimate": clean_estimate,
+        "policy": policy,
+    }, None
+
+
+@app.post("/api/admin/reset")
+def admin_reset():
+    """Reset claims, events, policies and garages to the shipped seed data."""
+    with db() as conn:
+        seed_all(conn, reset=True)
+        counts = {
+            "claims": conn.execute("SELECT COUNT(*) FROM claims").fetchone()[0],
+            "events": conn.execute("SELECT COUNT(*) FROM claim_status_events").fetchone()[0],
+            "notifications": conn.execute("SELECT COUNT(*) FROM notifications").fetchone()[0],
+            "decisions": conn.execute(
+                "SELECT COUNT(*) FROM claims WHERE triage_rule IS NOT NULL"
+            ).fetchone()[0],
+        }
+    return jsonify({"ok": True, "reset": True, **counts})
+
+
+@app.post("/api/claims")
+def api_create_claim():
+    """Create and triage one claim, returning the Level 2 contract fields."""
+    body = json_body()
+    with db() as conn:
+        claim, error = _clean_api_claim(body, conn)
+        if error:
+            return jsonify({"error": error}), 400
+        policy = claim.pop("policy")
+        claim_id = claim["claim_id"] or next_claim_id(conn)
+        claim["claim_id"] = claim_id
+
+        # The judge resets before each claim, but accepting the same id twice
+        # should be idempotent rather than a 500.
+        conn.execute("DELETE FROM claims WHERE claim_id = ?", (claim_id,))
+        conn.execute(
+            "INSERT INTO claims (claim_id, policy_no, user_id, claim_type, incident_date, "
+            "reported_at, garage_id, description, declarations, documents_submitted, "
+            "estimate, status, status_updated_at, reminders_sent) "
+            "VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, 0)",
+            (
+                claim_id,
+                claim["policy_no"],
+                claim["claim_type"],
+                claim["incident_date"],
+                claim["reported_at"],
+                claim["garage_id"],
+                claim["description"],
+                json.dumps(claim["declarations"]),
+                json.dumps(claim["documents_submitted"]),
+                json.dumps(claim["estimate"]),
+                claim["reported_at"],
+            ),
+        )
+        record_status_event(conn, claim_id, "SUBMITTED", "Claim filed.", claim["reported_at"])
+        claim_row = conn.execute(
+            "SELECT * FROM claims WHERE claim_id = ?", (claim_id,)
+        ).fetchone()
+        decision = engine.triage(conn, claim_row, policy)
+        engine.apply_result(conn, claim_id, decision, claim["reported_at"])
+        if decision["status"] != "SUBMITTED":
+            record_status_event(
+                conn, claim_id, decision["status"],
+                decision["customer_note"], claim["reported_at"],
+            )
+        engine.record_notifications(conn, decision, claim["reported_at"])
+
+    return jsonify({
+        "claim_id": claim_id,
+        "status": decision["status"],
+        "flags": decision["flags"],
+        "estimated_payable_inr": decision["estimated_payable_inr"],
+        "missing_documents": decision["missing_documents"],
+        "notifications": decision["notifications"],
+        # Extra context for humans and for the ops UI.
+        "triage_rule": decision["triage_rule"],
+        "triage_reason": decision["triage_reason"],
+        "ncb_at_stake_inr": decision["ncb_at_stake_inr"],
+        "customer_pays_inr": decision["customer_pays_inr"],
+    }), 201
+
+
+@app.post("/api/admin/run-sla")
+def admin_run_sla():
+    """Run the SLA job on demand with an explicit IST 'now'."""
+    body = json_body()
+    now = engine.parse_datetime(body.get("now")) or engine.now_ist()
+    with db() as conn:
+        actions = engine.run_sla(conn, now)
+    return jsonify({"actions": actions, "now": engine.iso_ts(now)})
+
+
+# ---- background SLA schedule -------------------------------------------
+
+SLA_INTERVAL_SECONDS = int(os.environ.get("SLA_INTERVAL_SECONDS", "300"))
+
+
+def _sla_loop():
+    import sys
+    import time
+    import traceback
+    # Wait one full interval so a reset + manual demo starts from the seed state.
+    time.sleep(SLA_INTERVAL_SECONDS)
+    while True:
+        try:
+            with db() as conn:
+                engine.run_sla(conn, engine.now_ist())
+        except Exception:  # noqa: BLE001 - a scheduled job must not kill the app
+            traceback.print_exc(file=sys.stderr)
+        time.sleep(SLA_INTERVAL_SECONDS)
+
+
+def start_sla_scheduler():
+    import threading
+    thread = threading.Thread(target=_sla_loop, name="claimdesk-sla", daemon=True)
+    thread.start()
+    return thread
+
+
 with db() as _conn:
     seed_all(_conn)
 
 
 if __name__ == "__main__":
+    start_sla_scheduler()
     app.run(
         host=os.environ.get("HOST", "127.0.0.1"),
         port=int(os.environ.get("PORT", "8000")),
