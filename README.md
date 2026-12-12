@@ -21,6 +21,14 @@ Install dependencies once:
 pip install -r requirements.txt
 ```
 
+First-time setup (creates the SQLite database, sample claims and a demo staff
+login). The first seeding process prints a strong, randomly generated password
+once; save it before closing that terminal:
+
+```bash
+python seed.py
+```
+
 Run each command in its own terminal, from the project root:
 
 ```bash
@@ -37,14 +45,28 @@ Then open:
 
 ## Claims-staff account
 
-There are no default staff credentials, and customer sign-up never creates an ops
-account. Create one (or reset its password) with:
+Seeding creates one demo staff login so the ops app can be opened immediately:
+
+| Email | Password |
+|---|---|
+| `admin@gmail.com` | Generated once during first-time setup |
+
+The password is generated locally and shown only when the account is first
+created. It is not stored in the repository or displayed again by seeding.
+To set a new password for this account, run:
+
+```bash
+python ops_admin.py create --email admin@gmail.com --name "Admin"
+```
+
+Enter a strong password when prompted. Customer sign-up never creates an ops
+account. Create additional staff accounts:
 
 ```bash
 python ops_admin.py create --email you@example.com --name "Your Name"
 ```
 
-The password is prompted for with no echo. To list existing staff accounts:
+To list existing staff accounts:
 
 ```bash
 python ops_admin.py list
@@ -55,7 +77,9 @@ Sign in to the ops app at http://127.0.0.1:3001/login.
 ## Seed data and reset
 
 The seeder loads policies, garages, a set of sample claims, and their status
-events from `policies.json`, `garages.json` and `seed_claims.json`.
+events from `policies.json`, `garages.json` and `seed_claims.json`. It also
+creates the demo staff login if it is missing. Existing accounts and passwords
+are never overwritten by seeding.
 
 Upsert the sample data without deleting anything:
 
@@ -72,7 +96,8 @@ python seed.py --reset
 `--reset` clears **policies, garages, all claims, all status events and policy
 links**, then reloads the sample data from the JSON files. **User accounts and
 sessions are kept**, but claims filed through the customer app are cleared too —
-reset is intended to return the demo to its shipped sample state.
+reset is intended to return the demo to its shipped sample state. The demo staff
+login is recreated only if it is missing.
 
 ## End-to-end demo
 

@@ -15,11 +15,20 @@ API, not app data, so they are intentionally NOT loaded here.
 import argparse
 import json
 import os
+import secrets
 import sys
+from datetime import datetime, timezone
+
+import bcrypt
 
 import db
 
 SOURCES = ("policies.json", "garages.json", "seed_claims.json")
+
+# A demo staff login is created on first seed; its generated password is
+# displayed once so no reusable credential needs to live in the repository.
+DEMO_ADMIN_EMAIL = "admin@gmail.com"
+DEMO_ADMIN_NAME = "Admin"
 
 
 def load_json(name):
@@ -178,6 +187,39 @@ def seed_claim_events(conn):
     return count
 
 
+def seed_demo_admin(conn):
+    """Create the demo staff login if it is missing.
+
+    Existing accounts are left alone, so re-seeding never resets a password.
+    The generated password is shown only when the account is first created.
+    """
+    existing = conn.execute(
+        "SELECT id FROM users WHERE email = ?", (DEMO_ADMIN_EMAIL,)
+    ).fetchone()
+    if existing is not None:
+        return 0
+    password = secrets.token_urlsafe(24)
+    password_hash = bcrypt.hashpw(
+        password.encode("utf-8"), bcrypt.gensalt()
+    ).decode("utf-8")
+    conn.execute(
+        "INSERT INTO users (name, email, password_hash, created_at, role) "
+        "VALUES (?, ?, ?, ?, 'ops')",
+        (
+            DEMO_ADMIN_NAME,
+            DEMO_ADMIN_EMAIL,
+            password_hash,
+            datetime.now(timezone.utc).isoformat(),
+        ),
+    )
+    print(
+        f"Created demo ops login: {DEMO_ADMIN_EMAIL}\n"
+        f"One-time generated password: {password}\n"
+        "Save this password now; it will not be displayed again."
+    )
+    return 1
+
+
 # ---- public entry points -------------------------------------------------
 
 def clear_seeded_tables(conn):
@@ -199,6 +241,7 @@ def seed_all(conn, reset=False):
         "garages": seed_garages(conn),
         "claims": seed_claims(conn),
         "claim_status_events": seed_claim_events(conn),
+        "demo_admin": seed_demo_admin(conn),
     }
 
 
@@ -235,6 +278,8 @@ def main(argv=None):
         print(f"  {table:<18} loaded {loaded[table]:>3}  | rows now {counts[table]:>3}")
     print(f"  users kept {counts['users']:>16}  | sessions {counts['sessions']:>3}"
           f"  | policy links {counts['policy_links']}")
+    if loaded["demo_admin"]:
+        print(f"  demo staff login  {DEMO_ADMIN_EMAIL} (password shown once above)")
     return 0
 
 
