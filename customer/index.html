@@ -1,0 +1,1279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClaimDesk — Your claims</title>
+<style>
+  :root {
+    --ink: #14213d;
+    --muted: #5b6577;
+    --brand: #0f766e;
+    --brand-dark: #115e59;
+    --bg: #f1f5f9;
+    --card: #ffffff;
+    --line: #dbe2ea;
+    --good: #047857;
+    --good-bg: #d1fae5;
+    --warn: #b45309;
+    --warn-bg: #fef3c7;
+    --bad: #b91c1c;
+    --bad-bg: #fee2e2;
+    --muted-bg: #eef2f6;
+    --error: #b91c1c;
+    --error-bg: #fee2e2;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(1200px 600px at 20% -10%, #d1fae5 0%, transparent 55%), var(--bg);
+    color: var(--ink);
+  }
+  body.auth-layout { display: grid; place-items: center; padding: 24px; }
+  .shell { width: 100%; max-width: 420px; }
+  .waiting { color: var(--muted); text-align: center; padding: 40px 0; }
+  .brand {
+    display: flex; align-items: center; gap: 10px;
+    font-weight: 700; font-size: 1.05rem; letter-spacing: .02em;
+  }
+  .brand-mark {
+    width: 34px; height: 34px; display: grid; place-items: center;
+    border-radius: 10px; background: var(--brand); color: #fff; font-size: 1rem;
+  }
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 16px; padding: 28px;
+    box-shadow: 0 20px 45px -25px rgba(20, 33, 61, .35);
+  }
+  h1 { font-size: 1.35rem; margin: 0 0 6px; }
+  h2 { font-size: 1.02rem; margin: 0 0 12px; }
+  h3 { font-size: .92rem; margin: 0 0 6px; }
+  .sub { margin: 0 0 20px; color: var(--muted); font-size: .92rem; }
+  .muted { color: var(--muted); }
+  .tabs {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+    background: #eef2f6; border-radius: 10px; padding: 4px; margin-bottom: 20px;
+  }
+  .tab {
+    border: 0; background: transparent; padding: 10px 8px; border-radius: 8px;
+    font: inherit; font-weight: 600; color: var(--muted); cursor: pointer;
+  }
+  .tab.active { background: #fff; color: var(--ink); box-shadow: 0 1px 4px rgba(20,33,61,.12); }
+  .form { display: grid; gap: 14px; }
+  label { display: grid; gap: 6px; font-size: .85rem; font-weight: 600; min-width: 0; }
+  input, select, textarea {
+    padding: 11px 12px; border: 1px solid var(--line); border-radius: 9px;
+    font: inherit; background: #fbfdff; color: var(--ink);
+    width: 100%; min-width: 0;
+  }
+  textarea { resize: vertical; min-height: 96px; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid rgba(15, 118, 110, .35); border-color: var(--brand); }
+  .primary {
+    padding: 12px 18px; border: 0; border-radius: 9px; background: var(--brand);
+    color: #fff; font: inherit; font-weight: 700; cursor: pointer;
+  }
+  .primary:hover { background: var(--brand-dark); }
+  .primary:disabled { opacity: .6; cursor: wait; }
+  .secondary {
+    padding: 9px 14px; border: 1px solid var(--line); border-radius: 9px;
+    background: #fff; font: inherit; font-weight: 600; cursor: pointer; color: var(--ink);
+  }
+  .secondary:hover { background: #f8fafc; }
+  .hint { margin: -6px 0 0; color: var(--muted); font-size: .8rem; }
+  .message { min-height: 1.2em; margin: 16px 0 0; font-size: .88rem; }
+  .message.error { color: var(--error); background: var(--error-bg); padding: 9px 12px; border-radius: 8px; }
+  .message.ok { color: var(--good); }
+  .hidden { display: none !important; }
+
+  /* ---- dashboard ---- */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; padding: 18px 0 6px; max-width: 1040px; margin: 0 auto;
+  }
+  .topbar-right { display: flex; align-items: center; gap: 12px; }
+  .topbar .who { color: var(--muted); font-size: .88rem; }
+  .dash { max-width: 1040px; margin: 0 auto; padding: 10px 20px 60px; }
+  @media (max-width: 600px) { .dash { padding: 8px 12px 40px; } .topbar { padding: 14px 12px 4px; } }
+  .dash-head {
+    display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+    gap: 16px; margin: 14px 0 22px;
+  }
+  .dash-head h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  .summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 26px; }
+  .stat {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 14px 18px; display: grid; gap: 2px;
+  }
+  .stat-value { font-size: 1.45rem; font-weight: 800; letter-spacing: -.02em; }
+  .stat-label { color: var(--muted); font-size: .8rem; font-weight: 600; }
+  .policy-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-bottom: 30px; }
+  .policy-card {
+    background: #f8fafc; border: 1px dashed var(--line); border-radius: 13px; padding: 14px 16px;
+  }
+  .policy-card .pno { font-family: ui-monospace, Consolas, monospace; font-size: .8rem; color: var(--muted); }
+  .policy-card .veh { font-weight: 700; margin: 3px 0 2px; }
+  .policy-card .meta { color: var(--muted); font-size: .78rem; }
+
+  .claim-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+  .claim-card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 15px;
+    padding: 18px; display: grid; gap: 10px;
+    box-shadow: 0 12px 30px -26px rgba(20, 33, 61, .4);
+  }
+  .claim-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .claim-id { font-family: ui-monospace, Consolas, monospace; font-size: .78rem; color: var(--muted); }
+  .claim-card h3 { font-size: 1.05rem; margin: 0; }
+  .claim-desc { margin: 0; color: var(--muted); font-size: .87rem; line-height: 1.45; }
+  .claim-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: .78rem; }
+  .next-action {
+    background: var(--warn-bg); border-radius: 10px; padding: 10px 12px;
+    font-size: .86rem; line-height: 1.45; color: #78350f;
+  }
+  .next-action.good { background: var(--good-bg); color: #065f46; }
+  .next-action strong { display: block; font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 3px; }
+  .claim-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding-top: 2px; }
+  .amount { font-weight: 800; font-size: .98rem; }
+  .amount small { display: block; font-weight: 600; color: var(--muted); font-size: .72rem; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 10px; border-radius: 999px; font-size: .74rem; font-weight: 700;
+  }
+  .badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .tone-good { background: var(--good-bg); color: var(--good); }
+  .tone-warn { background: var(--warn-bg); color: var(--warn); }
+  .tone-bad { background: var(--bad-bg); color: var(--bad); }
+  .tone-muted { background: var(--muted-bg); color: var(--muted); }
+
+  .history-list { display: grid; gap: 8px; }
+  .history-row {
+    display: grid; grid-template-columns: 1.6fr 1fr auto auto; align-items: center; gap: 12px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px;
+  }
+  .history-row .title { font-weight: 700; font-size: .92rem; }
+  .history-row .meta { color: var(--muted); font-size: .8rem; }
+  .history-row .amt { font-weight: 700; font-size: .9rem; text-align: right; }
+  @media (max-width: 620px) {
+    .history-row { grid-template-columns: 1fr auto; }
+    .history-row .meta { grid-column: 1 / -1; }
+    .summary { grid-template-columns: 1fr 1fr; }
+  }
+  .empty { text-align: center; padding: 40px 24px; color: var(--muted); }
+  .empty h2 { color: var(--ink); }
+  .empty p { margin: 0 auto 18px; max-width: 420px; line-height: 1.5; font-size: .92rem; }
+  .section { margin-bottom: 32px; }
+  .toast {
+    position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
+    background: var(--ink); color: #fff; padding: 12px 18px; border-radius: 10px;
+    font-size: .88rem; box-shadow: 0 12px 30px rgba(20,33,61,.3); z-index: 50;
+    max-width: min(92vw, 520px); text-align: center;
+  }
+
+  /* ---- claim tracking ---- */
+  .claim-card { cursor: pointer; transition: border-color .15s, transform .15s; }
+  .claim-card:hover { border-color: #9fc9c4; transform: translateY(-1px); }
+  .history-row { cursor: pointer; }
+  .history-row:hover { border-color: #9fc9c4; }
+  .track-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0 18px; }
+  .track-head h1 { margin: 0 0 3px; font-size: 1.45rem; }
+  .track-grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 760px) { .track-grid { grid-template-columns: 1fr; } }
+  .track-card { background: var(--card); border: 1px solid var(--line); border-radius: 15px; padding: 20px; }
+  .track-card h2 { font-size: 1rem; margin: 0 0 14px; }
+  .track-status { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .next-box { background: var(--warn-bg); color: #78350f; border-radius: 11px; padding: 13px 15px; font-size: .9rem; line-height: 1.5; }
+  .status-summary { font-size: .95rem; line-height: 1.55; margin: 0 0 14px; }
+  .next-box.good { background: var(--good-bg); color: #065f46; }
+  .next-box strong { display: block; font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
+  .timeline { list-style: none; margin: 0; padding: 0; position: relative; }
+  .timeline li { position: relative; padding: 0 0 22px 30px; }
+  .timeline li::before {
+    content: ""; position: absolute; left: 6px; top: 5px; width: 11px; height: 11px; border-radius: 50%;
+    background: var(--brand); box-shadow: 0 0 0 3px rgba(15,118,110,.15);
+  }
+  .timeline li:not(:last-child)::after {
+    content: ""; position: absolute; left: 11px; top: 20px; bottom: 0; width: 2px; background: var(--line);
+  }
+  .timeline li.pending::before { background: #cbd5e1; box-shadow: 0 0 0 3px #eef2f6; }
+  .timeline li.pending:not(:last-child)::after { border-left: 2px dashed var(--line); background: none; width: 0; }
+  .timeline .tl-label { font-weight: 700; font-size: .92rem; }
+  .timeline .tl-when { color: var(--muted); font-size: .78rem; margin-top: 1px; }
+  .timeline .tl-detail { color: var(--muted); font-size: .82rem; margin-top: 4px; line-height: 1.45; }
+  .timeline .tl-guidance { color: var(--muted); font-size: .86rem; line-height: 1.5; }
+  .track-note { color: var(--muted); font-size: .76rem; line-height: 1.45; margin: 14px 0 0; padding-top: 12px; border-top: 1px dashed var(--line); }
+  .doc-list { display: grid; gap: 7px; }
+  .doc-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 11px; border-radius: 9px; background: #f8fafc; font-size: .86rem; }
+  .doc-line .status-ok { color: var(--good); font-weight: 700; font-size: .76rem; }
+  .doc-line .status-missing { color: var(--warn); font-weight: 700; font-size: .76rem; }
+  .doc-line .status-na { color: var(--muted); font-size: .76rem; }
+  .doc-line.required-missing { background: var(--warn-bg); }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; font-size: .88rem; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; font-weight: 600; }
+  .track-estimate { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-top: 6px; }
+  .track-estimate .review-line { padding: 9px 13px; }
+  .verified-policy {
+    margin-top: 14px; border: 1px solid #a7f3d0; background: #f0fdfa; border-radius: 11px;
+    padding: 12px 15px; font-size: .88rem; line-height: 1.5;
+  }
+  .verified-policy strong { display: block; font-size: .95rem; }
+
+  /* ---- claim wizard ---- */
+  .wizard-wrap { max-width: 820px; margin: 0 auto; padding: 10px 20px 70px; }
+  @media (max-width: 600px) { .wizard-wrap { padding: 8px 12px 50px; } }
+  .steps {
+    display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 18px 0 16px; padding: 0;
+    counter-reset: step;
+  }
+  .steps li {
+    display: flex; align-items: center; gap: 7px;
+    font-size: .78rem; font-weight: 600; color: var(--muted);
+    padding: 6px 10px; border-radius: 999px; background: #e9eef3;
+  }
+  .steps li span {
+    width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+    background: #cbd5e1; color: #fff; font-size: .68rem; font-weight: 800;
+  }
+  .steps li.active { background: var(--brand); color: #fff; }
+  .steps li.active span { background: rgba(255,255,255,.28); }
+  .steps li.done { background: var(--good-bg); color: var(--good); }
+  .steps li.done span { background: var(--good); }
+  .wizard-card { padding: 24px; }
+  .wizard-step h2 { margin-bottom: 4px; }
+  .wizard-step .step-sub { margin: 0 0 18px; color: var(--muted); font-size: .88rem; }
+  .choice-grid { display: grid; gap: 10px; margin-bottom: 20px; }
+  .choice-grid.types { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .choice {
+    display: flex; align-items: center; gap: 12px;
+    border: 1.5px solid var(--line); border-radius: 12px; padding: 12px 14px;
+    cursor: pointer; background: #fbfdff; transition: border-color .15s, background .15s;
+  }
+  .choice:hover { border-color: #9fc9c4; }
+  .choice input { width: 17px; height: 17px; accent-color: var(--brand); margin: 0; }
+  .choice:has(input:checked) { border-color: var(--brand); background: #f0fdfa; }
+  .choice-body { display: grid; gap: 1px; }
+  .choice-title { font-weight: 700; font-size: .92rem; }
+  .choice-meta { color: var(--muted); font-size: .78rem; }
+  .two-col { grid-template-columns: 1fr 1fr; }
+  @media (max-width: 620px) { .two-col { grid-template-columns: 1fr; } }
+  .field-full { grid-column: 1 / -1; }
+  fieldset { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 16px 0 0; }
+  legend { font-size: .82rem; font-weight: 700; padding: 0 6px; color: var(--ink); }
+  .check { display: flex; align-items: center; gap: 9px; font-weight: 500; font-size: .88rem; padding: 5px 0; }
+  .check input { width: 16px; height: 16px; accent-color: var(--brand); }
+  .doc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+  .doc {
+    display: flex; align-items: center; gap: 10px;
+    border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px;
+    background: #fbfdff; font-weight: 500; font-size: .88rem; cursor: pointer;
+  }
+  .doc input { width: 16px; height: 16px; accent-color: var(--brand); margin: 0; }
+  .doc:has(input:checked) { border-color: var(--brand); background: #f0fdfa; }
+  .doc .req { font-style: normal; font-size: .68rem; font-weight: 700; color: var(--warn); text-transform: uppercase; letter-spacing: .04em; margin-left: 4px; }
+  .estimate-row {
+    display: grid; grid-template-columns: 1.6fr 1fr 1fr 32px; gap: 8px; align-items: center;
+    margin-bottom: 8px;
+  }
+  .estimate-row .row-remove {
+    width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line);
+    background: #fff; color: var(--muted); font-size: 1rem; cursor: pointer;
+  }
+  .estimate-row .row-remove:hover { color: var(--bad); border-color: var(--bad-bg); }
+  @media (max-width: 620px) {
+    .estimate-row { grid-template-columns: 1fr 1fr 32px; }
+    .estimate-row .est-item { grid-column: 1 / -1; }
+  }
+  .estimate-total {
+    display: flex; justify-content: space-between; align-items: baseline;
+    margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--line);
+    font-size: .9rem; color: var(--muted);
+  }
+  .estimate-total strong { font-size: 1.15rem; color: var(--ink); }
+  .wizard-nav { display: flex; justify-content: space-between; gap: 12px; margin-top: 18px; }
+  .review-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 22px; }
+  @media (max-width: 620px) { .review-grid { grid-template-columns: 1fr; } }
+  .review-block p { margin: 0 0 6px; font-size: .88rem; line-height: 1.45; }
+  .review-estimate { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .review-line { display: flex; justify-content: space-between; gap: 12px; padding: 9px 14px; font-size: .87rem; border-bottom: 1px solid var(--line); }
+  .review-line:last-child { border-bottom: 0; }
+  .review-line small { color: var(--muted); }
+  .success-icon {
+    width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--good-bg); color: var(--good); font-size: 1.6rem; margin: 0 auto 14px;
+  }
+</style>
+</head>
+<body class="auth-layout">
+<main class="shell" id="shell">
+  <section id="loading-view" class="waiting">Loading ClaimDesk…</section>
+
+  <!-- ---------- auth ---------- -->
+  <section id="auth-view" class="hidden">
+    <div class="brand" style="margin-bottom:18px"><span class="brand-mark">◆</span>ClaimDesk</div>
+    <div class="card">
+      <h1>Welcome to ClaimDesk</h1>
+      <p class="sub">Sign in to file and track your motor insurance claims.</p>
+
+      <div class="tabs" role="tablist" aria-label="Sign in or create account">
+        <button type="button" id="tab-signin" class="tab active" role="tab" aria-selected="true">Sign In</button>
+        <button type="button" id="tab-signup" class="tab" role="tab" aria-selected="false">Create Account</button>
+      </div>
+
+      <form id="form-signin" class="form" novalidate>
+        <label>Email <input type="email" name="email" autocomplete="email" required></label>
+        <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+        <button type="submit" class="primary">Sign In</button>
+      </form>
+
+      <form id="form-signup" class="form hidden" novalidate>
+        <label>Full name <input type="text" name="name" autocomplete="name" required></label>
+        <label>Email <input type="email" name="email" autocomplete="email" required></label>
+        <label>Password <input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
+        <p class="hint">At least 8 characters.</p>
+        <button type="submit" class="primary">Create Account</button>
+      </form>
+
+      <p id="auth-message" class="message" role="status" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <!-- ---------- dashboard ---------- -->
+  <section id="dashboard-view" class="hidden">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">◆</span>ClaimDesk</div>
+      <div class="topbar-right">
+        <span class="who" id="dash-user"></span>
+        <button type="button" id="logout-button" class="secondary">Sign out</button>
+      </div>
+    </header>
+
+    <div class="dash">
+      <div class="dash-head">
+        <div>
+          <h1 id="dash-greeting">Hi there</h1>
+          <p class="sub" id="dash-sub" style="margin:0">Here's what's happening with your cover.</p>
+        </div>
+        <button type="button" id="file-claim-button" class="primary">+ File a claim</button>
+      </div>
+
+      <div class="summary hidden" id="summary-strip">
+        <div class="stat"><span class="stat-value" id="stat-active">0</span><span class="stat-label">Active claims</span></div>
+        <div class="stat"><span class="stat-value" id="stat-settled">0</span><span class="stat-label">Settled claims</span></div>
+        <div class="stat"><span class="stat-value" id="stat-paid">₹0</span><span class="stat-label">Settled payouts</span></div>
+      </div>
+
+      <section class="section hidden" id="policies-section">
+        <h2>Your policy</h2>
+        <div class="policy-strip" id="policies-list"></div>
+      </section>
+
+      <section class="section hidden" id="active-section">
+        <h2>Active claims</h2>
+        <div class="claim-grid" id="active-claims"></div>
+      </section>
+
+      <section class="section hidden" id="history-section">
+        <h2>Claim history</h2>
+        <div class="history-list" id="history-claims"></div>
+      </section>
+
+      <div class="card empty hidden" id="dash-empty">
+        <h2>No claims yet</h2>
+        <p>When something happens to your vehicle, file a claim here and we'll keep you
+           updated at every step.</p>
+        <button type="button" id="empty-file-button" class="primary">+ File a claim</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ---------- claim filing wizard ---------- -->
+  <section id="claim-view" class="hidden">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">◆</span>ClaimDesk</div>
+      <div class="topbar-right">
+        <button type="button" id="wizard-cancel" class="secondary">Cancel</button>
+      </div>
+    </header>
+
+    <div class="wizard-wrap">
+      <h1 style="margin:10px 0 2px">File a claim</h1>
+      <p class="sub" style="margin:0">Five quick steps — review everything before you submit.</p>
+
+      <ol class="steps" id="wizard-steps">
+        <li data-step="1"><span>1</span>Policy &amp; type</li>
+        <li data-step="2"><span>2</span>Incident</li>
+        <li data-step="3"><span>3</span>Documents</li>
+        <li data-step="4"><span>4</span>Estimate</li>
+        <li data-step="5"><span>5</span>Review</li>
+      </ol>
+
+      <div class="card wizard-card">
+        <div id="wizard-error" class="message error hidden" role="alert"></div>
+
+        <section class="wizard-step" data-step="1">
+          <h2>Which policy and what kind of claim?</h2>
+          <p class="step-sub">Identify your cover with the policy number and vehicle registration
+            printed on your documents.</p>
+          <div class="form two-col">
+            <label>Policy number
+              <input id="wiz-policy-no" placeholder="MP-1010" autocomplete="off">
+            </label>
+            <label>Vehicle registration
+              <input id="wiz-reg-no" placeholder="KA-01-AB-1234" autocomplete="off">
+            </label>
+          </div>
+          <div id="verified-policy" class="verified-policy hidden"></div>
+          <h3 style="margin-top:18px">Claim type</h3>
+          <div id="wizard-types" class="choice-grid types"></div>
+        </section>
+
+        <section class="wizard-step hidden" data-step="2">
+          <h2>What happened?</h2>
+          <p class="step-sub">Tell us when and where it happened, and what went wrong.</p>
+          <div class="form two-col">
+            <label>Date of incident <input type="date" id="incident-date" required></label>
+            <label>Garage for repair
+              <select id="garage-select" required></select>
+            </label>
+            <label class="field-full">What happened?
+              <textarea id="description" rows="4" maxlength="2000"
+                placeholder="e.g. Rear-ended at a signal on MG Road. Rear bumper and tail lamp damaged."></textarea>
+            </label>
+          </div>
+          <fieldset>
+            <legend>Quick declarations</legend>
+            <label class="check"><input type="checkbox" id="decl-licence" checked> The driver had a valid licence at the time</label>
+            <label class="check"><input type="checkbox" id="decl-alcohol"> Alcohol was involved</label>
+            <label class="check"><input type="checkbox" id="decl-commercial"> The vehicle was being used commercially</label>
+            <label style="margin-top:8px">Cause
+              <select id="cause-select"></select>
+            </label>
+          </fieldset>
+        </section>
+
+        <section class="wizard-step hidden" data-step="3">
+          <h2>Which documents do you have?</h2>
+          <p class="step-sub">Tick what you can provide today. Anything missing can be added later —
+            we'll show it as a pending item on your claim.</p>
+          <div id="document-list" class="doc-grid"></div>
+        </section>
+
+        <section class="wizard-step hidden" data-step="4">
+          <h2>What's the repair estimate?</h2>
+          <p class="step-sub">Add each item your garage quoted, with its part type and amount.</p>
+          <div id="estimate-rows"></div>
+          <button type="button" id="add-estimate-row" class="secondary">+ Add line</button>
+          <div class="estimate-total">Total estimate <strong id="estimate-total">₹0</strong></div>
+        </section>
+
+        <section class="wizard-step hidden" data-step="5">
+          <h2>Review your claim</h2>
+          <p class="step-sub">Check the details below, then submit.</p>
+          <div id="review-summary"></div>
+        </section>
+      </div>
+
+      <div class="wizard-nav">
+        <button type="button" id="wizard-back" class="secondary hidden">Back</button>
+        <button type="button" id="wizard-next" class="primary">Continue</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ---------- claim submitted ---------- -->
+  <section id="claim-success-view" class="hidden">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">◆</span>ClaimDesk</div>
+    </header>
+    <div class="wizard-wrap">
+      <div class="card" style="text-align:center; margin-top:24px;">
+        <div class="success-icon">✓</div>
+        <h1>Claim submitted</h1>
+        <p class="sub" style="margin-bottom:22px">We've received your claim and will start the review.</p>
+        <p style="margin:0 0 4px" class="muted">Your claim reference</p>
+        <p style="font-family:ui-monospace,Consolas,monospace; font-size:1.3rem; font-weight:800; margin:0 0 18px" id="success-claim-id">—</p>
+        <div class="summary" style="grid-template-columns:1fr 1fr; margin-bottom:20px;">
+          <div class="stat"><span class="stat-value" id="success-status">—</span><span class="stat-label">Status</span></div>
+          <div class="stat"><span class="stat-value" id="success-total">—</span><span class="stat-label">Repair estimate</span></div>
+        </div>
+        <p id="success-next" style="font-size:.9rem; line-height:1.5; margin:0 0 22px"></p>
+        <div style="display:flex; flex-wrap:wrap; gap:10px; justify-content:center;">
+          <button type="button" id="success-view-claim" class="primary">View claim tracking</button>
+          <button type="button" id="success-back" class="secondary">Back to my dashboard</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ---------- claim tracking ---------- -->
+  <section id="track-view" class="hidden">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">◆</span>ClaimDesk</div>
+      <div class="topbar-right">
+        <button type="button" id="track-back" class="secondary">Back to dashboard</button>
+      </div>
+    </header>
+    <div class="wizard-wrap">
+      <div id="track-body"><p class="waiting">Loading claim…</p></div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden" role="status"></div>
+
+<script>
+  const $ = (selector) => document.querySelector(selector);
+  const authView = $("#auth-view");
+  const dashboardView = $("#dashboard-view");
+  const claimView = $("#claim-view");
+  const successView = $("#claim-success-view");
+  const trackView = $("#track-view");
+  const loadingView = $("#loading-view");
+  const message = $("#auth-message");
+
+  const money = (value) => "₹" + new Intl.NumberFormat("en-IN").format(Math.round(value || 0));
+  const esc = (value) => String(value ?? "").replace(/[&<>"']/g,
+    (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  const fmtDate = (value) => {
+    if (!value) return "";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value;
+    return date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  };
+
+  let toastTimer = null;
+  function showToast(text) {
+    const toast = $("#toast");
+    toast.textContent = text;
+    toast.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.add("hidden"), 3500);
+  }
+
+  function showMessage(text, kind) {
+    message.textContent = text || "";
+    message.className = "message" + (kind ? " " + kind : "");
+  }
+
+  function setTab(view) {
+    $("#tab-signin").classList.toggle("active", view === "signin");
+    $("#tab-signup").classList.toggle("active", view === "signup");
+    $("#tab-signin").setAttribute("aria-selected", String(view === "signin"));
+    $("#tab-signup").setAttribute("aria-selected", String(view === "signup"));
+    $("#form-signin").classList.toggle("hidden", view !== "signin");
+    $("#form-signup").classList.toggle("hidden", view !== "signup");
+    showMessage("");
+  }
+
+  function showAuth() {
+    loadingView.classList.add("hidden");
+    dashboardView.classList.add("hidden");
+    claimView.classList.add("hidden");
+    successView.classList.add("hidden");
+    trackView.classList.add("hidden");
+    authView.classList.remove("hidden");
+    document.body.classList.add("auth-layout");
+  }
+
+  function showDashboard() {
+    loadingView.classList.add("hidden");
+    authView.classList.add("hidden");
+    claimView.classList.add("hidden");
+    successView.classList.add("hidden");
+    trackView.classList.add("hidden");
+    dashboardView.classList.remove("hidden");
+    document.body.classList.remove("auth-layout");
+  }
+
+  // The UI is served from :3000; the API lives on :8000. When the page is
+  // opened from the backend itself we keep same-origin calls. Cookies are
+  // host-scoped, so credentialed requests work across the two ports.
+  const API_BASE = location.port === "8000"
+    ? `${location.protocol}//${location.host}`
+    : `${location.protocol}//${location.hostname || "127.0.0.1"}:8000`;
+
+  async function api(path, options = {}) {
+    const response = await fetch(API_BASE + path, {
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      ...options,
+    });
+    let data = {};
+    try { data = await response.json(); } catch (_) { /* empty body */ }
+    if (response.status === 401) {
+      showAuth();
+      throw new Error("Please sign in to continue.");
+    }
+    if (!response.ok) throw new Error(data.error || "Something went wrong. Please try again.");
+    return data;
+  }
+
+  async function submitForm(form, path, onSuccess) {
+    const button = form.querySelector("button[type=submit]");
+    button.disabled = true;
+    showMessage("");
+    try {
+      const payload = Object.fromEntries(new FormData(form).entries());
+      const result = await api(path, { method: "POST", body: JSON.stringify(payload) });
+      form.reset();
+      onSuccess(result);
+    } catch (error) {
+      showMessage(error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  // ---------- dashboard rendering ----------
+
+  function claimCard(claim) {
+    const actionTone = claim.status_tone === "good" ? " good" : "";
+    const amount = claim.approved_amount_inr != null
+      ? `<span class="amount">${money(claim.approved_amount_inr)}<small>Approved amount</small></span>`
+      : `<span class="amount">${money(claim.estimate_total_inr)}<small>Repair estimate</small></span>`;
+    return `
+      <article class="claim-card" data-claim-id="${esc(claim.claim_id)}" role="button" tabindex="0"
+        aria-label="Track claim ${esc(claim.claim_id)}">
+        <div class="claim-top">
+          <span class="badge tone-${esc(claim.status_tone)}">${esc(claim.status_label)}</span>
+          <span class="claim-id">${esc(claim.claim_id)}</span>
+        </div>
+        <h3>${esc(claim.claim_type_label)}${claim.vehicle ? " · " + esc(claim.vehicle) : ""}</h3>
+        <p class="claim-desc">${esc(claim.description)}</p>
+        <div class="claim-meta">
+          <span>Incident: ${esc(fmtDate(claim.incident_date))}</span>
+          <span>${esc(claim.garage_name)}${claim.garage_network ? " (network garage)" : ""}</span>
+        </div>
+        <div class="next-action${actionTone}">
+          <strong>Next step</strong>${esc(claim.next_action)}
+        </div>
+        <div class="claim-foot">
+          ${amount}
+          <span class="claim-id">${esc(claim.policy_no)}</span>
+        </div>
+      </article>`;
+  }
+
+  function historyRow(claim) {
+    const amount = claim.status === "SETTLED" && claim.approved_amount_inr != null
+      ? money(claim.approved_amount_inr)
+      : "—";
+    return `
+      <div class="history-row" data-claim-id="${esc(claim.claim_id)}" role="button" tabindex="0"
+        aria-label="Track claim ${esc(claim.claim_id)}">
+        <div>
+          <div class="title">${esc(claim.claim_type_label)}${claim.vehicle ? " · " + esc(claim.vehicle) : ""}</div>
+          <div class="meta">${esc(claim.claim_id)} · incident ${esc(fmtDate(claim.incident_date))}</div>
+        </div>
+        <div class="meta">${esc(claim.garage_name)}</div>
+        <span class="badge tone-${esc(claim.status_tone)}">${esc(claim.status_label)}</span>
+        <span class="amt">${amount}</span>
+      </div>`;
+  }
+
+  function policyCard(policy) {
+    return `
+      <div class="policy-card">
+        <div class="pno">${esc(policy.policy_no)}</div>
+        <div class="veh">${esc(policy.vehicle || "Motor policy")}</div>
+        <div class="meta">${esc(policy.reg_no || "")}${policy.city ? " · " + esc(policy.city) : ""}</div>
+        <div class="meta">Cover: ${esc(fmtDate(policy.start_date))} – ${esc(fmtDate(policy.end_date))}</div>
+      </div>`;
+  }
+
+  function renderDashboard(data) {
+    const firstName = (data.user.name || "there").trim().split(/\s+/)[0];
+    $("#dash-greeting").textContent = `Hi ${firstName}`;
+    $("#dash-user").textContent = data.user.email;
+
+    const hasPolicies = (data.policies || []).length > 0;
+    const active = data.active_claims || [];
+    const history = data.history || [];
+
+    $("#policies-section").classList.toggle("hidden", !hasPolicies);
+    $("#policies-list").innerHTML = (data.policies || []).map(policyCard).join("");
+
+    const summary = $("#summary-strip");
+    summary.classList.toggle("hidden", !hasPolicies);
+    $("#stat-active").textContent = data.summary.active;
+    $("#stat-settled").textContent = data.summary.settled;
+    $("#stat-paid").textContent = money(data.summary.settled_total_inr);
+
+    $("#active-section").classList.toggle("hidden", active.length === 0);
+    $("#active-claims").innerHTML = active.map(claimCard).join("");
+
+    $("#history-section").classList.toggle("hidden", history.length === 0);
+    $("#history-claims").innerHTML = history.map(historyRow).join("");
+
+    document.querySelectorAll("[data-claim-id]").forEach((el) => {
+      el.addEventListener("click", () => openClaimTracking(el.dataset.claimId));
+      el.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          openClaimTracking(el.dataset.claimId);
+        }
+      });
+    });
+
+    const showEmpty = hasPolicies && active.length === 0 && history.length === 0;
+    $("#dash-empty").classList.toggle("hidden", !showEmpty);
+
+    showDashboard();
+  }
+
+  async function loadDashboard(render = true) {
+    const data = await api("/api/customer/dashboard");
+    if (render) renderDashboard(data);
+    return data;
+  }
+
+  // ---------- claim filing wizard ----------
+
+  const WIZARD_LAST = 5;
+  const PRESET_CAUSE = { accident: "collision", glass: "collision", flood: "flood", theft: "theft" };
+  let claimOptions = null;
+  let wizardStep = 1;
+  let verifiedPolicy = null;
+
+  const selectedType = () => {
+    const checked = document.querySelector('input[name="wizard-type"]:checked');
+    return checked ? checked.value : null;
+  };
+
+  const normalize = (value) => String(value || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+
+  const identityMatches = () => Boolean(
+    verifiedPolicy &&
+    normalize(verifiedPolicy.policy_no) === normalize($("#wiz-policy-no").value) &&
+    normalize(verifiedPolicy.reg_no) === normalize($("#wiz-reg-no").value)
+  );
+
+  function resetVerifiedPolicy() {
+    verifiedPolicy = null;
+    $("#verified-policy").classList.add("hidden");
+    $("#verified-policy").innerHTML = "";
+  }
+
+  async function verifyWizardPolicy() {
+    const policyNo = $("#wiz-policy-no").value.trim();
+    const regNo = $("#wiz-reg-no").value.trim();
+    if (!policyNo || !regNo) {
+      return null;
+    }
+    try {
+      const data = await api("/api/customer/verify-policy", {
+        method: "POST",
+        body: JSON.stringify({ policy_no: policyNo, reg_no: regNo }),
+      });
+      verifiedPolicy = data.policy;
+      $("#verified-policy").innerHTML = `
+        <span class="muted" style="font-size:.74rem; font-weight:700; text-transform:uppercase; letter-spacing:.05em">Policy found</span>
+        <strong>${esc(verifiedPolicy.vehicle || "Motor policy")}</strong>
+        ${esc(verifiedPolicy.policy_no)}${verifiedPolicy.reg_no ? " · " + esc(verifiedPolicy.reg_no) : ""}
+        ${verifiedPolicy.city ? " · " + esc(verifiedPolicy.city) : ""}`;
+      $("#verified-policy").classList.remove("hidden");
+      wizardError("");
+      renderGarageOptions();
+      return verifiedPolicy;
+    } catch (error) {
+      resetVerifiedPolicy();
+      wizardError(error.message);
+      return null;
+    }
+  }
+
+  function wizardError(text) {
+    const el = $("#wizard-error");
+    el.textContent = text || "";
+    el.classList.toggle("hidden", !text);
+    if (text) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  function goToStep(step) {
+    wizardStep = Math.min(WIZARD_LAST, Math.max(1, step));
+    document.querySelectorAll(".wizard-step").forEach((el) => {
+      el.classList.toggle("hidden", Number(el.dataset.step) !== wizardStep);
+    });
+    document.querySelectorAll("#wizard-steps li").forEach((li) => {
+      const number = Number(li.dataset.step);
+      li.classList.toggle("active", number === wizardStep);
+      li.classList.toggle("done", number < wizardStep);
+    });
+    $("#wizard-back").classList.toggle("hidden", wizardStep === 1);
+    $("#wizard-next").textContent = wizardStep === WIZARD_LAST ? "Submit claim" : "Continue";
+    wizardError("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (wizardStep === WIZARD_LAST) renderReview();
+  }
+
+  function renderStepOne() {
+    $("#wizard-types").innerHTML = claimOptions.claim_types.map((type) => `
+      <label class="choice">
+        <input type="radio" name="wizard-type" value="${esc(type.value)}">
+        <span class="choice-body"><span class="choice-title">${esc(type.label)}</span></span>
+      </label>`).join("");
+
+    document.querySelectorAll('input[name="wizard-type"]').forEach((el) =>
+      el.addEventListener("change", () => {
+        const type = selectedType();
+        if (type && PRESET_CAUSE[type]) $("#cause-select").value = PRESET_CAUSE[type];
+        renderDocuments();
+      }));
+  }
+
+  function renderGarageOptions() {
+    const city = verifiedPolicy ? verifiedPolicy.city : null;
+    const current = $("#garage-select").value;
+    const sorted = [...claimOptions.garages].sort((a, b) =>
+      (a.city === city ? 0 : 1) - (b.city === city ? 0 : 1));
+    $("#garage-select").innerHTML = `<option value="">Select a garage…</option>` +
+      sorted.map((garage) => `<option value="${esc(garage.garage_id)}">${esc(garage.name)} — ${esc(garage.city)}${garage.network ? " (network)" : ""}</option>`).join("");
+    if (sorted.some((garage) => garage.garage_id === current)) $("#garage-select").value = current;
+  }
+
+  function renderDocuments() {
+    const type = selectedType();
+    const required = new Set((claimOptions.required_documents || {})[type] || []);
+    $("#document-list").innerHTML = claimOptions.documents.map((doc) => `
+      <label class="doc">
+        <input type="checkbox" value="${esc(doc.code)}">
+        <span>${esc(doc.label)}${required.has(doc.code) ? ' <em class="req">required</em>' : ""}</span>
+      </label>`).join("");
+  }
+
+  function renderCauses() {
+    $("#cause-select").innerHTML = claimOptions.causes.map((cause) =>
+      `<option value="${esc(cause.value)}">${esc(cause.label)}</option>`).join("");
+  }
+
+  function addEstimateRow(prefill = {}) {
+    const row = document.createElement("div");
+    row.className = "estimate-row";
+    row.innerHTML = `
+      <input class="est-item" placeholder="Item (e.g. Rear bumper)" maxlength="120" value="${esc(prefill.item || "")}">
+      <select class="est-part">${claimOptions.part_types.map((part) =>
+        `<option value="${esc(part.value)}"${prefill.part_type === part.value ? " selected" : ""}>${esc(part.label)}</option>`).join("")}</select>
+      <input class="est-amount" type="number" min="1" step="1" placeholder="Amount (₹)" value="${prefill.amount_inr || ""}">
+      <button type="button" class="row-remove" title="Remove line">×</button>`;
+    row.querySelector(".row-remove").addEventListener("click", () => {
+      row.remove();
+      updateEstimateTotal();
+    });
+    row.querySelector(".est-amount").addEventListener("input", updateEstimateTotal);
+    $("#estimate-rows").appendChild(row);
+  }
+
+  function updateEstimateTotal() {
+    const total = [...document.querySelectorAll(".est-amount")]
+      .map((el) => Number(el.value) || 0)
+      .reduce((sum, value) => sum + value, 0);
+    $("#estimate-total").textContent = money(total);
+  }
+
+  function collectEstimate() {
+    const items = [];
+    for (const row of document.querySelectorAll(".estimate-row")) {
+      const item = row.querySelector(".est-item").value.trim();
+      const partType = row.querySelector(".est-part").value;
+      const amountRaw = row.querySelector(".est-amount").value.trim();
+      if (!item && !amountRaw) continue;
+      if (!item) return { error: "Every estimate line needs an item name." };
+      const amount = Number(amountRaw);
+      if (!Number.isInteger(amount) || amount <= 0) {
+        return { error: "Every estimate amount must be a whole rupee value above zero." };
+      }
+      items.push({ item, part_type: partType, amount_inr: amount });
+    }
+    return { items };
+  }
+
+  function validateStep(step) {
+    if (step === 1) {
+      if (!$("#wiz-policy-no").value.trim() || !$("#wiz-reg-no").value.trim()) {
+        return "Enter the policy number and vehicle registration.";
+      }
+      if (!selectedType()) return "Choose what kind of claim this is.";
+    }
+    if (step === 2) {
+      const incident = $("#incident-date").value;
+      if (!incident) return "Enter the date the incident happened.";
+      if (incident > claimOptions.today) return "The incident date cannot be in the future.";
+      if (!$("#garage-select").value) return "Choose the garage handling the repair.";
+      if ($("#description").value.trim().length < 10) {
+        return "Describe what happened in at least 10 characters.";
+      }
+      if (!$("#cause-select").value) return "Choose the cause of the incident.";
+    }
+    if (step === 4) {
+      const result = collectEstimate();
+      if (result.error) return result.error;
+      if (!result.items.length) return "Add at least one estimate line.";
+    }
+    return null;
+  }
+
+  function renderReview() {
+    const policy = verifiedPolicy;
+    const type = selectedType();
+    const typeLabel = (claimOptions.claim_types.find((item) => item.value === type) || {}).label || type;
+    const garage = claimOptions.garages.find((item) => item.garage_id === $("#garage-select").value) || {};
+    const documents = [...document.querySelectorAll("#document-list input:checked")]
+      .map((el) => (claimOptions.documents.find((doc) => doc.code === el.value) || {}).label || el.value);
+    const lines = collectEstimate().items || [];
+    const total = lines.reduce((sum, line) => sum + line.amount_inr, 0);
+    const yesNo = (value) => value ? "Yes" : "No";
+    const causeLabel = (claimOptions.causes.find((cause) => cause.value === $("#cause-select").value) || {}).label || "";
+
+    $("#review-summary").innerHTML = `
+      <div class="review-grid">
+        <div class="review-block">
+          <h3>Policy &amp; claim</h3>
+          <p>${esc(policy ? policy.vehicle : "")}<br><span class="muted">${esc(policy ? policy.policy_no : "")}${policy && policy.reg_no ? " · " + esc(policy.reg_no) : ""}</span></p>
+          <p><span class="badge tone-muted">${esc(typeLabel)}</span></p>
+        </div>
+        <div class="review-block">
+          <h3>Incident</h3>
+          <p>${esc(fmtDate($("#incident-date").value))}</p>
+          <p class="muted">${esc(garage.name || "")}${garage.city ? ", " + esc(garage.city) : ""}</p>
+          <p>${esc($("#description").value.trim())}</p>
+        </div>
+        <div class="review-block">
+          <h3>Declarations</h3>
+          <p>Valid licence: <strong>${yesNo($("#decl-licence").checked)}</strong></p>
+          <p>Alcohol involved: <strong>${yesNo($("#decl-alcohol").checked)}</strong></p>
+          <p>Commercial use: <strong>${yesNo($("#decl-commercial").checked)}</strong></p>
+          <p>Cause: <strong>${esc(causeLabel)}</strong></p>
+        </div>
+        <div class="review-block">
+          <h3>Documents</h3>
+          <p>${documents.length ? documents.map(esc).join(", ") : "None attached yet — you can add these later."}</p>
+        </div>
+      </div>
+      <h3>Repair estimate</h3>
+      <div class="review-estimate">
+        ${lines.map((line) => `
+          <div class="review-line">
+            <span>${esc(line.item)} <small>· ${esc(line.part_type)}</small></span>
+            <strong>${money(line.amount_inr)}</strong>
+          </div>`).join("")}
+      </div>
+      <div class="estimate-total">Total estimate <strong>${money(total)}</strong></div>`;
+  }
+
+  async function openClaimWizard() {
+    try {
+      claimOptions = await api("/api/customer/claim-options");
+    } catch (error) {
+      showToast(error.message);
+      return;
+    }
+
+    $("#wiz-policy-no").value = "";
+    $("#wiz-reg-no").value = "";
+    resetVerifiedPolicy();
+    $("#incident-date").max = claimOptions.today;
+    $("#incident-date").value = "";
+    $("#description").value = "";
+    $("#decl-licence").checked = true;
+    $("#decl-alcohol").checked = false;
+    $("#decl-commercial").checked = false;
+    $("#estimate-rows").innerHTML = "";
+    addEstimateRow();
+    updateEstimateTotal();
+    renderCauses();
+    renderStepOne();
+    renderGarageOptions();
+    renderDocuments();
+    $("#garage-select").value = "";
+    $("#cause-select").value = "collision";
+
+    dashboardView.classList.add("hidden");
+    successView.classList.add("hidden");
+    authView.classList.add("hidden");
+    claimView.classList.remove("hidden");
+    document.body.classList.remove("auth-layout");
+    goToStep(1);
+  }
+
+  async function submitClaim() {
+    const result = collectEstimate();
+    if (result.error || !result.items.length) {
+      wizardError(result.error || "Add at least one estimate line.");
+      return;
+    }
+    const payload = {
+      policy_no: verifiedPolicy ? verifiedPolicy.policy_no : "",
+      reg_no: verifiedPolicy ? verifiedPolicy.reg_no : "",
+      claim_type: selectedType(),
+      incident_date: $("#incident-date").value,
+      garage_id: $("#garage-select").value,
+      description: $("#description").value.trim(),
+      declarations: {
+        driver_had_valid_licence: $("#decl-licence").checked,
+        alcohol_involved: $("#decl-alcohol").checked,
+        commercial_use: $("#decl-commercial").checked,
+        cause: $("#cause-select").value,
+      },
+      documents_submitted: [...document.querySelectorAll("#document-list input:checked")]
+        .map((el) => el.value),
+      estimate: result.items,
+    };
+    const button = $("#wizard-next");
+    button.disabled = true;
+    wizardError("");
+    try {
+      const data = await api("/api/customer/claims", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      showClaimSuccess(data.claim);
+    } catch (error) {
+      wizardError(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function showClaimSuccess(claim) {
+    claimView.classList.add("hidden");
+    dashboardView.classList.add("hidden");
+    authView.classList.add("hidden");
+    trackView.classList.add("hidden");
+    $("#success-claim-id").textContent = claim.claim_id;
+    $("#success-status").textContent = claim.status_label;
+    $("#success-total").textContent = money(claim.estimate_total_inr);
+    $("#success-next").textContent = claim.next_action;
+    $("#success-view-claim").dataset.claimId = claim.claim_id;
+    successView.classList.remove("hidden");
+    document.body.classList.remove("auth-layout");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    loadDashboard(false).catch(() => {});
+  }
+
+  // ---------- claim tracking ----------
+
+  const fmtDateTime = (value) => {
+    if (!value) return "";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value;
+    return date.toLocaleString("en-IN", {
+      day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+    });
+  };
+
+  function renderTracking(data) {
+    const claim = data.claim;
+    const actionTone = claim.status_tone === "good" ? " good" : "";
+    const missing = data.documents.filter((doc) => doc.required && !doc.submitted);
+    const summary = data.status_summary || claim.next_action;
+    const timelineNote = data.timeline_source === "status_events"
+      ? "These are the status changes recorded for this claim. Dotted steps below them are what normally happens next — not completed events."
+      : "Only the reported date and latest status update were stored for this claim. Dotted steps below them are what normally happens next — not completed events.";
+
+    const recorded = data.timeline.map((item) => `
+      <li>
+        <div class="tl-label">${esc(item.label)}</div>
+        <div class="tl-when">${esc(fmtDateTime(item.at))}</div>
+        <div class="tl-detail">${esc(item.detail)}</div>
+      </li>`).join("");
+
+    const guidance = (data.guidance || []).map((line) => `
+      <li class="pending">
+        <div class="tl-label" style="font-size:.86rem; font-weight:600">${esc(line)}</div>
+      </li>`).join("");
+
+    const documents = data.documents.map((doc) => {
+      if (!doc.required) {
+        return `<div class="doc-line">
+          <span>${esc(doc.label)}</span>
+          <span class="status-na">${doc.submitted ? "Sent" : "Not required"}</span>
+        </div>`;
+      }
+      return `<div class="doc-line${doc.submitted ? "" : " required-missing"}">
+        <span>${esc(doc.label)}</span>
+        <span class="${doc.submitted ? "status-ok" : "status-missing"}">${doc.submitted ? "Received" : "Needed"}</span>
+      </div>`;
+    }).join("");
+
+    const estimate = data.estimate.map((line) => `
+      <div class="review-line">
+        <span>${esc(line.item)} <small>· ${esc(line.part_type)}</small></span>
+        <strong>${money(line.amount_inr)}</strong>
+      </div>`).join("");
+
+    const cause = (data.declarations || {}).cause;
+    const yesNo = (value) => value ? "Yes" : "No";
+
+    $("#track-body").innerHTML = `
+      <div class="track-head">
+        <div>
+          <span class="claim-id">${esc(claim.claim_id)} · ${esc(claim.policy_no)}</span>
+          <h1>${esc(claim.claim_type_label)}${claim.vehicle ? " · " + esc(claim.vehicle) : ""}</h1>
+          <p class="sub" style="margin:0">Incident ${esc(fmtDate(claim.incident_date))} · ${esc(claim.garage_name)}</p>
+        </div>
+        <span class="badge tone-${esc(claim.status_tone)}">${esc(claim.status_label)}</span>
+      </div>
+
+      <div class="track-grid">
+        <div style="display:grid; gap:16px">
+          <section class="track-card">
+            <h2>What's happening</h2>
+            <div class="track-status">
+              <span class="badge tone-${esc(claim.status_tone)}">${esc(claim.status_label)}</span>
+              ${claim.status_updated_at ? `<span class="muted" style="font-size:.82rem">Last update ${esc(fmtDateTime(claim.status_updated_at))}</span>` : ""}
+            </div>
+            <p class="status-summary">${esc(summary)}</p>
+            <div class="next-box${actionTone}">
+              <strong>Next step</strong>${esc(claim.next_action)}
+            </div>
+          </section>
+
+          <section class="track-card">
+            <h2>Claim timeline</h2>
+            <ul class="timeline">
+              ${recorded}
+              ${guidance}
+            </ul>
+            <p class="track-note">${esc(timelineNote)}</p>
+          </section>
+        </div>
+
+        <div style="display:grid; gap:16px">
+          <section class="track-card">
+            <h2>Documents${missing.length ? ` — ${missing.length} needed` : ""}</h2>
+            <div class="doc-list">${documents}</div>
+          </section>
+
+          <section class="track-card">
+            <h2>Claim details</h2>
+            <dl class="kv">
+              <dt>Policy</dt><dd>${esc(claim.policy_no)}</dd>
+              <dt>Vehicle</dt><dd>${esc(claim.vehicle || "—")}</dd>
+              <dt>Registration</dt><dd>${esc(data.policy.reg_no || "—")}</dd>
+              <dt>Garage</dt><dd>${esc(claim.garage_name)}</dd>
+              <dt>Incident</dt><dd>${esc(fmtDate(claim.incident_date))}</dd>
+              <dt>Reported</dt><dd>${esc(fmtDateTime(claim.reported_at))}</dd>
+            </dl>
+            <h2 style="margin-top:20px">Repair estimate</h2>
+            <div class="track-estimate">${estimate}</div>
+            <div class="estimate-total">Total <strong>${money(claim.estimate_total_inr)}</strong></div>
+            ${claim.approved_amount_inr != null ? `<div class="estimate-total">Approved <strong>${money(claim.approved_amount_inr)}</strong></div>` : ""}
+          </section>
+
+          <section class="track-card">
+            <h2>Your declarations</h2>
+            <dl class="kv">
+              <dt>Valid licence</dt><dd>${yesNo((data.declarations || {}).driver_had_valid_licence)}</dd>
+              <dt>Alcohol involved</dt><dd>${yesNo((data.declarations || {}).alcohol_involved)}</dd>
+              <dt>Commercial use</dt><dd>${yesNo((data.declarations || {}).commercial_use)}</dd>
+              <dt>Cause</dt><dd>${esc(cause ? String(cause).replace(/_/g, " ") : "—")}</dd>
+            </dl>
+          </section>
+        </div>
+      </div>`;
+  }
+
+  async function openClaimTracking(claimId) {
+    if (!claimId) return;
+    dashboardView.classList.add("hidden");
+    claimView.classList.add("hidden");
+    successView.classList.add("hidden");
+    authView.classList.add("hidden");
+    trackView.classList.remove("hidden");
+    $("#track-body").innerHTML = `<p class="waiting">Loading claim…</p>`;
+    document.body.classList.remove("auth-layout");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    try {
+      const data = await api(`/api/customer/claims/${encodeURIComponent(claimId)}`);
+      renderTracking(data);
+    } catch (error) {
+      $("#track-body").innerHTML = `<div class="card empty"><h2>We couldn't load this claim</h2>
+        <p>${esc(error.message)}</p>
+        <button type="button" class="primary" id="track-error-back">Back to my dashboard</button></div>`;
+      const back = $("#track-error-back");
+      if (back) back.addEventListener("click", () => loadDashboard().catch(showAuth));
+    }
+  }
+
+  // ---------- events ----------
+
+  $("#tab-signin").addEventListener("click", () => setTab("signin"));
+  $("#tab-signup").addEventListener("click", () => setTab("signup"));
+
+  $("#form-signin").addEventListener("submit", (event) => {
+    event.preventDefault();
+    submitForm(event.target, "/api/customer/login", () => loadDashboard());
+  });
+
+  $("#form-signup").addEventListener("submit", (event) => {
+    event.preventDefault();
+    submitForm(event.target, "/api/customer/register", () => loadDashboard());
+  });
+
+  $("#logout-button").addEventListener("click", async () => {
+    try { await api("/api/customer/logout", { method: "POST" }); } catch (_) { /* clear locally anyway */ }
+    showAuth();
+    setTab("signin");
+    showMessage("You have been signed out.", "ok");
+  });
+
+  $("#file-claim-button").addEventListener("click", openClaimWizard);
+  $("#empty-file-button").addEventListener("click", openClaimWizard);
+  $("#wizard-cancel").addEventListener("click", () => {
+    claimView.classList.add("hidden");
+    dashboardView.classList.remove("hidden");
+  });
+  $("#wizard-back").addEventListener("click", () => goToStep(wizardStep - 1));
+
+  ["#wiz-policy-no", "#wiz-reg-no"].forEach((selector) => {
+    $(selector).addEventListener("input", resetVerifiedPolicy);
+  });
+
+  $("#wizard-next").addEventListener("click", async () => {
+    const error = validateStep(wizardStep);
+    if (error) {
+      wizardError(error);
+      return;
+    }
+    if (wizardStep === 1 && !identityMatches()) {
+      const button = $("#wizard-next");
+      button.disabled = true;
+      const policy = await verifyWizardPolicy();
+      button.disabled = false;
+      if (!policy) {
+        if (!$("#wizard-error").textContent) {
+          wizardError("We couldn't find a policy with that number and registration.");
+        }
+        return;
+      }
+    }
+    if (wizardStep < WIZARD_LAST) {
+      goToStep(wizardStep + 1);
+      return;
+    }
+    await submitClaim();
+  });
+
+  $("#add-estimate-row").addEventListener("click", () => addEstimateRow());
+  $("#success-back").addEventListener("click", async () => {
+    try { await loadDashboard(); } catch (_) { showAuth(); }
+  });
+  $("#success-view-claim").addEventListener("click", (event) => {
+    openClaimTracking(event.currentTarget.dataset.claimId);
+  });
+  $("#track-back").addEventListener("click", async () => {
+    try { await loadDashboard(); } catch (_) { showAuth(); }
+  });
+
+  // Returning visitors with a valid session go straight to their dashboard.
+  (async function init() {
+    try {
+      await loadDashboard();
+    } catch (_) {
+      showAuth();
+    }
+  })();
+</script>
+</body>
+</html>

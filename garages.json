@@ -1,0 +1,70 @@
+{
+  "garages": [
+    {
+      "garage_id": "G-01",
+      "name": "Silk Board Motors",
+      "city": "Bengaluru",
+      "network": true
+    },
+    {
+      "garage_id": "G-02",
+      "name": "Hebbal Car Clinic",
+      "city": "Bengaluru",
+      "network": false
+    },
+    {
+      "garage_id": "G-03",
+      "name": "Baner Auto Works",
+      "city": "Pune",
+      "network": true
+    },
+    {
+      "garage_id": "G-04",
+      "name": "Gachibowli Car Care",
+      "city": "Hyderabad",
+      "network": true
+    },
+    {
+      "garage_id": "G-05",
+      "name": "OMR Motors",
+      "city": "Chennai",
+      "network": true
+    },
+    {
+      "garage_id": "G-06",
+      "name": "Okhla Auto Hub",
+      "city": "Delhi",
+      "network": true
+    },
+    {
+      "garage_id": "G-07",
+      "name": "Andheri Body Shop",
+      "city": "Mumbai",
+      "network": true
+    },
+    {
+      "garage_id": "G-08",
+      "name": "Salt Lake Garage",
+      "city": "Kolkata",
+      "network": true
+    },
+    {
+      "garage_id": "G-09",
+      "name": "Malviya Nagar Motors",
+      "city": "Jaipur",
+      "network": true
+    },
+    {
+      "garage_id": "G-10",
+      "name": "SG Highway Car Point",
+      "city": "Ahmedabad",
+      "network": true
+    },
+    {
+      "garage_id": "G-11",
+      "name": "Edappally Auto Care",
+      "city": "Kochi",
+      "network": true
+    }
+  ]
+}

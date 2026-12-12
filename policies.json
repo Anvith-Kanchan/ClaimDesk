@@ -1,0 +1,197 @@
+{
+  "today": "2026-12-12",
+  "policies": [
+    {
+      "policy_no": "MP-1001",
+      "holder_first_name": "Arjun",
+      "city": "Bengaluru",
+      "vehicle": {
+        "make_model": "Hyundai i20",
+        "reg_no": "KA-01-AB-1234",
+        "first_registration_date": "2024-08-10"
+      },
+      "idv_inr": 650000,
+      "start_date": "2026-08-10",
+      "end_date": "2027-08-09",
+      "zero_dep_addon": true,
+      "ncb_percent": 20,
+      "base_od_premium_inr": 14000
+    },
+    {
+      "policy_no": "MP-1002",
+      "holder_first_name": "Sneha",
+      "city": "Pune",
+      "vehicle": {
+        "make_model": "Maruti Swift",
+        "reg_no": "MH-12-CD-5678",
+        "first_registration_date": "2021-03-15"
+      },
+      "idv_inr": 420000,
+      "start_date": "2026-03-15",
+      "end_date": "2027-03-14",
+      "zero_dep_addon": false,
+      "ncb_percent": 35,
+      "base_od_premium_inr": 9000
+    },
+    {
+      "policy_no": "MP-1003",
+      "holder_first_name": "Imran",
+      "city": "Hyderabad",
+      "vehicle": {
+        "make_model": "Honda City",
+        "reg_no": "TS-09-EF-2468",
+        "first_registration_date": "2026-05-20"
+      },
+      "idv_inr": 1150000,
+      "start_date": "2026-05-20",
+      "end_date": "2027-05-19",
+      "zero_dep_addon": true,
+      "ncb_percent": 0,
+      "base_od_premium_inr": 22000
+    },
+    {
+      "policy_no": "MP-1004",
+      "holder_first_name": "Kavya",
+      "city": "Chennai",
+      "vehicle": {
+        "make_model": "Tata Nexon",
+        "reg_no": "TN-10-GH-1357",
+        "first_registration_date": "2023-01-05"
+      },
+      "idv_inr": 780000,
+      "start_date": "2026-01-05",
+      "end_date": "2027-01-04",
+      "zero_dep_addon": false,
+      "ncb_percent": 25,
+      "base_od_premium_inr": 16000
+    },
+    {
+      "policy_no": "MP-1005",
+      "holder_first_name": "Rohit",
+      "city": "Delhi",
+      "vehicle": {
+        "make_model": "Kia Seltos",
+        "reg_no": "DL-8C-JK-9090",
+        "first_registration_date": "2022-11-28"
+      },
+      "idv_inr": 1050000,
+      "start_date": "2025-11-28",
+      "end_date": "2026-11-27",
+      "zero_dep_addon": true,
+      "ncb_percent": 20,
+      "base_od_premium_inr": 21000
+    },
+    {
+      "policy_no": "MP-1006",
+      "holder_first_name": "Neha",
+      "city": "Bengaluru",
+      "vehicle": {
+        "make_model": "Maruti Baleno",
+        "reg_no": "KA-03-LM-4321",
+        "first_registration_date": "2019-07-01"
+      },
+      "idv_inr": 380000,
+      "start_date": "2026-07-01",
+      "end_date": "2027-06-30",
+      "zero_dep_addon": false,
+      "ncb_percent": 50,
+      "base_od_premium_inr": 8000
+    },
+    {
+      "policy_no": "MP-1007",
+      "holder_first_name": "Vikram",
+      "city": "Mumbai",
+      "vehicle": {
+        "make_model": "Mahindra XUV700",
+        "reg_no": "MH-02-NP-7777",
+        "first_registration_date": "2025-02-14"
+      },
+      "idv_inr": 1900000,
+      "start_date": "2026-11-30",
+      "end_date": "2027-11-29",
+      "zero_dep_addon": true,
+      "ncb_percent": 0,
+      "base_od_premium_inr": 38000
+    },
+    {
+      "policy_no": "MP-1008",
+      "holder_first_name": "Priyanka",
+      "city": "Kolkata",
+      "vehicle": {
+        "make_model": "Hyundai Creta",
+        "reg_no": "WB-06-QR-1122",
+        "first_registration_date": "2024-12-20"
+      },
+      "idv_inr": 1200000,
+      "start_date": "2025-12-20",
+      "end_date": "2026-12-19",
+      "zero_dep_addon": true,
+      "ncb_percent": 20,
+      "base_od_premium_inr": 24000
+    },
+    {
+      "policy_no": "MP-1009",
+      "holder_first_name": "Sameer",
+      "city": "Jaipur",
+      "vehicle": {
+        "make_model": "Renault Kwid",
+        "reg_no": "RJ-14-ST-3344",
+        "first_registration_date": "2018-09-09"
+      },
+      "idv_inr": 180000,
+      "start_date": "2026-09-09",
+      "end_date": "2027-09-08",
+      "zero_dep_addon": false,
+      "ncb_percent": 50,
+      "base_od_premium_inr": 7500
+    },
+    {
+      "policy_no": "MP-1010",
+      "holder_first_name": "Ayesha",
+      "city": "Bengaluru",
+      "vehicle": {
+        "make_model": "Toyota Innova Crysta",
+        "reg_no": "KA-05-UV-5566",
+        "first_registration_date": "2023-06-18"
+      },
+      "idv_inr": 1600000,
+      "start_date": "2026-06-18",
+      "end_date": "2027-06-17",
+      "zero_dep_addon": true,
+      "ncb_percent": 25,
+      "base_od_premium_inr": 30000
+    },
+    {
+      "policy_no": "MP-1011",
+      "holder_first_name": "Manoj",
+      "city": "Ahmedabad",
+      "vehicle": {
+        "make_model": "Maruti Dzire",
+        "reg_no": "GJ-01-WX-7788",
+        "first_registration_date": "2020-04-22"
+      },
+      "idv_inr": 400000,
+      "start_date": "2026-04-22",
+      "end_date": "2027-04-21",
+      "zero_dep_addon": false,
+      "ncb_percent": 45,
+      "base_od_premium_inr": 8500
+    },
+    {
+      "policy_no": "MP-1012",
+      "holder_first_name": "Divya",
+      "city": "Kochi",
+      "vehicle": {
+        "make_model": "Honda Amaze",
+        "reg_no": "KL-07-YZ-9900",
+        "first_registration_date": "2025-10-01"
+      },
+      "idv_inr": 700000,
+      "start_date": "2026-10-01",
+      "end_date": "2027-09-30",
+      "zero_dep_addon": false,
+      "ncb_percent": 0,
+      "base_od_premium_inr": 13000
+    }
+  ]
+}

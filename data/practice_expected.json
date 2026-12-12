@@ -1,0 +1,88 @@
+{
+  "_note": "Expected Level 2 output for each practice claim, each run on a freshly reset database (seed data only).",
+  "expected": [
+    {
+      "claim_id": "PC-1",
+      "status": "FAST_TRACK_APPROVED",
+      "flags": [],
+      "estimated_payable_inr": 6750,
+      "missing_documents": [],
+      "notifications": [
+        "ACK",
+        "APPROVED"
+      ]
+    },
+    {
+      "claim_id": "PC-2",
+      "status": "DOCS_PENDING",
+      "flags": [],
+      "estimated_payable_inr": 11850,
+      "missing_documents": [
+        "REPAIR_ESTIMATE"
+      ],
+      "notifications": [
+        "ACK",
+        "DOCS_MISSING"
+      ]
+    },
+    {
+      "claim_id": "PC-3",
+      "status": "MANUAL_REVIEW",
+      "flags": [
+        "LATE_INTIMATION"
+      ],
+      "estimated_payable_inr": 9000,
+      "missing_documents": [],
+      "notifications": [
+        "ACK"
+      ]
+    },
+    {
+      "claim_id": "PC-4",
+      "status": "MANUAL_REVIEW",
+      "flags": [],
+      "estimated_payable_inr": 34500,
+      "missing_documents": [],
+      "notifications": [
+        "ACK"
+      ]
+    },
+    {
+      "claim_id": "PC-5",
+      "status": "SENIOR_REVIEW",
+      "flags": [
+        "HIGH_VALUE"
+      ],
+      "estimated_payable_inr": 399000,
+      "missing_documents": [],
+      "notifications": [
+        "ACK"
+      ]
+    },
+    {
+      "claim_id": "PC-6",
+      "status": "REJECT_RECOMMENDED",
+      "flags": [
+        "EXCLUSION"
+      ],
+      "estimated_payable_inr": 0,
+      "missing_documents": [],
+      "notifications": [
+        "ACK"
+      ]
+    },
+    {
+      "claim_id": "PC-7",
+      "status": "CUSTOMER_CONFIRMATION_PENDING",
+      "flags": [
+        "NCB_ADVISORY"
+      ],
+      "estimated_payable_inr": 3300,
+      "missing_documents": [],
+      "notifications": [
+        "ACK",
+        "NCB_ADVISORY"
+      ]
+    }
+  ]
+}

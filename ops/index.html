@@ -1,0 +1,786 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClaimDesk Ops — Claims queue</title>
+<style>
+  :root {
+    --ink: #14213d;
+    --muted: #5b6577;
+    --brand: #0f766e;
+    --brand-dark: #115e59;
+    --bg: #f1f5f9;
+    --card: #ffffff;
+    --line: #dbe2ea;
+    --good: #047857;
+    --good-bg: #d1fae5;
+    --warn: #b45309;
+    --warn-bg: #fef3c7;
+    --bad: #b91c1c;
+    --bad-bg: #fee2e2;
+    --muted-bg: #eef2f6;
+    --error: #b91c1c;
+    --error-bg: #fee2e2;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background:
+      radial-gradient(1200px 500px at 10% -10%, #d1fae5 0%, transparent 55%),
+      var(--bg);
+    color: var(--ink);
+  }
+  button, input, select, textarea { font: inherit; }
+  .ops-topbar {
+    height: 62px; display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; padding: 0 22px; border-bottom: 1px solid var(--line);
+    background: rgba(255,255,255,.86); backdrop-filter: blur(8px);
+    position: sticky; top: 0; z-index: 20;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .02em; }
+  .brand-mark {
+    width: 34px; height: 34px; display: grid; place-items: center;
+    border-radius: 10px; background: var(--brand); color: #fff;
+  }
+  .brand small { display: block; font-size: .68rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  .topbar-note { color: var(--muted); font-size: .82rem; }
+  .topbar-right { display: flex; align-items: center; gap: 14px; }
+  .staff { color: var(--muted); font-size: .8rem; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .signout {
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+    border-radius: 8px; padding: 7px 11px; font-size: .78rem; font-weight: 700; cursor: pointer;
+  }
+  .signout:hover { border-color: #9fc9c4; }
+
+  .ops-shell {
+    display: grid; grid-template-columns: 410px minmax(0, 1fr);
+    height: calc(100vh - 62px);
+  }
+  .queue-pane, .detail-pane { min-height: 0; overflow-y: auto; }
+  .queue-pane {
+    border-right: 1px solid var(--line);
+    background: rgba(255,255,255,.55);
+    display: flex; flex-direction: column;
+  }
+  .queue-head {
+    position: sticky; top: 0; z-index: 5;
+    padding: 18px 18px 12px; background: rgba(248,250,252,.96);
+    border-bottom: 1px solid var(--line); backdrop-filter: blur(8px);
+  }
+  .queue-head h1 { font-size: 1.18rem; margin: 0 0 12px; }
+  .search {
+    width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px;
+    background: #fff; color: var(--ink); min-width: 0;
+  }
+  .search:focus, select:focus, textarea:focus { outline: 2px solid rgba(15,118,110,.3); border-color: var(--brand); }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; }
+  .tab {
+    border: 1px solid var(--line); background: #fff; color: var(--muted);
+    padding: 6px 10px; border-radius: 999px; font-size: .78rem; font-weight: 700; cursor: pointer;
+  }
+  .tab .n { color: var(--muted); font-weight: 600; margin-left: 3px; }
+  .tab.active { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .tab.active .n { color: rgba(255,255,255,.75); }
+  .queue-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 11px; }
+  .queue-tools .count { color: var(--muted); font-size: .78rem; }
+  .sort {
+    border: 1px solid var(--line); background: #fff; border-radius: 8px;
+    padding: 7px 9px; font-size: .78rem; color: var(--ink);
+  }
+  .queue-list { padding: 10px; display: grid; gap: 8px; }
+  .queue-item {
+    text-align: left; width: 100%; border: 1px solid var(--line); background: var(--card);
+    border-radius: 12px; padding: 12px 13px; cursor: pointer; display: grid; gap: 6px;
+    transition: border-color .15s, box-shadow .15s, transform .15s;
+  }
+  .queue-item:hover { border-color: #9fc9c4; transform: translateY(-1px); }
+  .queue-item.selected { border-color: var(--brand); box-shadow: 0 0 0 2px rgba(15,118,110,.14); }
+  .qi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .qi-id { font-family: ui-monospace, Consolas, monospace; font-size: .74rem; color: var(--muted); }
+  .qi-title { font-weight: 700; font-size: .92rem; line-height: 1.3; }
+  .qi-meta { display: flex; flex-wrap: wrap; gap: 3px 10px; color: var(--muted); font-size: .77rem; }
+  .qi-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: .78rem; }
+  .qi-foot .needs { color: var(--warn); font-weight: 700; }
+  .qi-amount { font-weight: 800; font-size: .86rem; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px;
+    border-radius: 999px; font-size: .71rem; font-weight: 700; white-space: nowrap;
+  }
+  .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .tone-good { background: var(--good-bg); color: var(--good); }
+  .tone-warn { background: var(--warn-bg); color: var(--warn); }
+  .tone-bad { background: var(--bad-bg); color: var(--bad); }
+  .tone-muted { background: var(--muted-bg); color: var(--muted); }
+  .queue-item:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  .qi-right { display: inline-flex; align-items: baseline; gap: 6px; }
+  .qi-wait { font-weight: 600; }
+  .qi-wait.stale { color: var(--warn); }
+  .waiting-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: .72rem; font-weight: 700; color: var(--muted); white-space: nowrap;
+  }
+  .waiting-chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .waiting-chip.stale { color: var(--warn); }
+  .skeleton-list { padding: 10px; display: grid; gap: 8px; }
+  .skeleton-item {
+    height: 92px; border-radius: 12px; border: 1px solid var(--line);
+    background: linear-gradient(100deg, #fff 30%, #eef2f6 50%, #fff 70%);
+    background-size: 200% 100%; animation: shimmer 1.2s infinite;
+  }
+  @keyframes shimmer { from { background-position: 180% 0; } to { background-position: -20% 0; } }
+  .waiting-line { margin-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+
+  .queue-empty, .queue-error {
+    margin: 18px; padding: 22px; border-radius: 13px; text-align: center;
+    background: #fff; border: 1px solid var(--line); color: var(--muted); font-size: .88rem; line-height: 1.5;
+  }
+  .queue-error { border-color: #fecaca; background: var(--error-bg); color: var(--error); }
+  .queue-empty h2, .queue-error h2 { color: var(--ink); font-size: 1rem; margin: 0 0 6px; }
+  .queue-error h2 { color: var(--error); }
+  .queue-empty p, .queue-error p { margin: 0 0 12px; }
+
+  .detail-pane { padding: 26px 30px 60px; }
+  .detail-inner { max-width: 940px; margin: 0 auto; }
+  .back {
+    display: none; margin-bottom: 14px; border: 1px solid var(--line); background: #fff;
+    border-radius: 9px; padding: 8px 12px; font-weight: 700; cursor: pointer; color: var(--ink);
+  }
+  .detail-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 18px; }
+  .detail-head .eyebrow { font-family: ui-monospace, Consolas, monospace; font-size: .76rem; color: var(--muted); }
+  .detail-head h1 { margin: 3px 0 4px; font-size: 1.5rem; letter-spacing: -.02em; }
+  .detail-head .sub { margin: 0; color: var(--muted); font-size: .86rem; }
+  .next-box {
+    background: var(--warn-bg); color: #78350f; border-radius: 12px;
+    padding: 14px 16px; font-size: .9rem; line-height: 1.5; margin-bottom: 18px;
+  }
+  .next-box.good { background: var(--good-bg); color: #065f46; }
+  .next-box.bad { background: var(--bad-bg); color: #7f1d1d; }
+  .next-box strong { display: block; font-size: .7rem; letter-spacing: .07em; text-transform: uppercase; margin-bottom: 4px; }
+  .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+  @media (max-width: 1100px) { .detail-grid { grid-template-columns: 1fr; } }
+  .panel {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 18px 20px; box-shadow: 0 14px 32px -30px rgba(20,33,61,.5);
+  }
+  .panel h2 { font-size: .95rem; margin: 0 0 12px; }
+  .panel p { margin: 0 0 8px; font-size: .88rem; line-height: 1.5; }
+  .span-2 { grid-column: 1 / -1; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; font-size: .86rem; margin: 0; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; font-weight: 600; word-break: break-word; }
+  .docs { display: grid; gap: 6px; }
+  .doc-line {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 8px 11px; border-radius: 9px; background: #f8fafc; font-size: .84rem;
+  }
+  .doc-line.missing { background: var(--warn-bg); }
+  .status-ok { color: var(--good); font-weight: 700; font-size: .74rem; }
+  .status-missing { color: var(--warn); font-weight: 700; font-size: .74rem; }
+  .status-na { color: var(--muted); font-size: .74rem; }
+  .estimate { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .estimate .line { display: flex; justify-content: space-between; gap: 12px; padding: 9px 12px; font-size: .85rem; border-bottom: 1px solid var(--line); }
+  .estimate .line:last-child { border-bottom: 0; }
+  .estimate .line small { color: var(--muted); }
+  .total { display: flex; justify-content: space-between; align-items: baseline; margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); color: var(--muted); font-size: .84rem; }
+  .total strong { color: var(--ink); font-size: 1.02rem; }
+  .timeline { list-style: none; margin: 0; padding: 0; position: relative; }
+  .timeline li { position: relative; padding: 0 0 18px 28px; }
+  .timeline li::before { content: ""; position: absolute; left: 6px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--brand); box-shadow: 0 0 0 3px rgba(15,118,110,.14); }
+  .timeline li:not(:last-child)::after { content: ""; position: absolute; left: 10px; top: 18px; bottom: 0; width: 2px; background: var(--line); }
+  .tl-label { font-weight: 700; font-size: .87rem; }
+  .tl-when { color: var(--muted); font-size: .75rem; margin-top: 1px; }
+  .tl-detail { color: var(--muted); font-size: .83rem; line-height: 1.45; margin-top: 4px; }
+  .tl-actor { color: var(--ink); font-size: .78rem; font-weight: 600; margin-top: 5px; }
+  .tl-actor.unattributed { color: var(--muted); font-weight: 500; font-style: italic; }
+  .history-note { color: var(--muted); font-size: .74rem; line-height: 1.45; margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+
+  .action-panel { border-color: #b7ddd9; background: #f0fdfa; }
+  .action-panel h2 { color: var(--brand-dark); }
+  .action-form { display: grid; gap: 10px; }
+  .action-form label { font-size: .8rem; font-weight: 700; display: grid; gap: 5px; }
+  .action-form select, .action-form textarea {
+    width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 9px;
+    padding: 10px 11px; background: #fff; color: var(--ink);
+  }
+  .action-form textarea { resize: vertical; min-height: 84px; }
+  .action-form .hint { color: var(--muted); font-size: .74rem; font-weight: 500; }
+  .action-form button {
+    justify-self: start; border: 0; border-radius: 9px; background: var(--brand);
+    color: #fff; font-weight: 700; padding: 10px 16px; cursor: pointer;
+  }
+  .action-form button:hover { background: var(--brand-dark); }
+  .action-form button:disabled { opacity: .55; cursor: wait; }
+  .action-error { color: var(--error); background: var(--error-bg); border-radius: 8px; padding: 9px 11px; font-size: .82rem; display: none; }
+  .action-error.show { display: block; }
+  .closed-note { color: var(--muted); font-size: .86rem; line-height: 1.5; margin: 0; }
+  .detail-loading { color: var(--muted); padding: 60px 10px; text-align: center; }
+  .detail-empty {
+    border: 1px dashed var(--line); border-radius: 16px; padding: 60px 28px;
+    text-align: center; color: var(--muted); background: rgba(255,255,255,.6);
+  }
+  .detail-empty h2 { color: var(--ink); margin: 0 0 8px; }
+  .detail-empty p { margin: 0 auto; max-width: 380px; line-height: 1.55; font-size: .9rem; }
+  .toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
+    background: var(--ink); color: #fff; padding: 11px 17px; border-radius: 10px;
+    font-size: .85rem; box-shadow: 0 12px 30px rgba(20,33,61,.3); z-index: 50;
+    max-width: min(92vw, 520px); text-align: center;
+  }
+  .hidden { display: none !important; }
+
+  @media (max-width: 900px) {
+    .ops-shell { grid-template-columns: 1fr; height: auto; min-height: calc(100vh - 62px); }
+    .queue-pane { border-right: 0; border-bottom: 1px solid var(--line); }
+    .detail-pane { padding: 18px 14px 50px; }
+    body[data-view="detail"] .queue-pane { display: none; }
+    body[data-view="queue"] .detail-pane { display: none; }
+    .back { display: inline-block; }
+    .detail-head h1 { font-size: 1.28rem; }
+    .ops-topbar { padding: 0 14px; }
+    .topbar-note { display: none; }
+  }
+</style>
+</head>
+<body data-view="queue">
+<header class="ops-topbar">
+  <div class="brand">
+    <span class="brand-mark">◆</span>
+    <span>ClaimDesk Ops<small>Claims team</small></span>
+  </div>
+  <div class="topbar-right">
+    <span class="topbar-note">Adjuster workspace · live claim data</span>
+    <span class="staff" id="staff"></span>
+    <button type="button" class="signout" id="signout">Sign out</button>
+  </div>
+</header>
+
+<main class="ops-shell">
+  <section class="queue-pane" aria-label="Claims queue">
+    <div class="queue-head">
+      <h1>Claims queue</h1>
+      <input id="search" class="search" type="search" placeholder="Search claim, policy, vehicle, person…" autocomplete="off" aria-label="Search claims">
+      <div class="tabs" id="tabs" role="tablist" aria-label="Queue filters">
+        <button type="button" class="tab active" data-filter="needs_action" role="tab" aria-selected="true">Needs action <span class="n" data-count="needs_action">0</span></button>
+        <button type="button" class="tab" data-filter="approved" role="tab" aria-selected="false">Approved <span class="n" data-count="approved">0</span></button>
+        <button type="button" class="tab" data-filter="closed" role="tab" aria-selected="false">Closed <span class="n" data-count="closed">0</span></button>
+        <button type="button" class="tab" data-filter="all" role="tab" aria-selected="false">All <span class="n" data-count="all">0</span></button>
+      </div>
+      <div class="queue-tools">
+        <span class="count" id="queue-count">Loading…</span>
+        <select id="sort" class="sort" aria-label="Sort queue">
+          <option value="waiting">Longest waiting</option>
+          <option value="oldest">Oldest reported</option>
+          <option value="newest">Newest reported</option>
+          <option value="amount">Highest estimate</option>
+        </select>
+      </div>
+    </div>
+    <div id="queue-list" class="queue-list"></div>
+  </section>
+
+  <section class="detail-pane" aria-label="Claim detail">
+    <div class="detail-inner" id="detail-body">
+      <div class="detail-empty">
+        <h2>Select a claim</h2>
+        <p>Pick a claim from the queue to see the policy, vehicle, documents, estimate and recorded status history.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+<script>
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const esc = (value) => String(value ?? "").replace(/[&<>"']/g,
+    (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  const money = (value) => "₹" + new Intl.NumberFormat("en-IN").format(Math.round(value || 0));
+  const fmtDate = (value) => {
+    if (!value) return "—";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value;
+    return date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  };
+  const fmtDateTime = (value) => {
+    if (!value) return "—";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value;
+    return date.toLocaleString("en-IN", {
+      day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+    });
+  };
+  const age = (value) => {
+    if (!value) return "";
+    const ms = Date.now() - new Date(value).getTime();
+    if (Number.isNaN(ms) || ms < 0) return "just now";
+    const hours = Math.floor(ms / 3600000);
+    if (hours < 1) return "just now";
+    if (hours < 24) return `${hours}h ago`;
+    return `${Math.floor(hours / 24)}d ago`;
+  };
+  const yesNo = (value) => value ? "Yes" : "No";
+
+  // The customer is "waiting" since the last update we actually recorded.
+  // status_updated_at is written on filing and on every ops update, so this is
+  // a real elapsed time — never an assumed SLA.
+  const lastUpdateAt = (claim) => claim.status_updated_at || claim.reported_at;
+  const waitingDays = (claim) => {
+    if (claim.closed) return null;
+    const value = lastUpdateAt(claim);
+    if (!value) return null;
+    const ms = Date.now() - new Date(value).getTime();
+    if (Number.isNaN(ms)) return null;
+    return Math.max(0, Math.floor(ms / 86400000));
+  };
+  const isStale = (claim) => {
+    const days = waitingDays(claim);
+    return days !== null && days >= 3;
+  };
+  const waitingLabel = (claim) => {
+    if (claim.closed) return "Closed";
+    const days = waitingDays(claim);
+    if (days === null) return "";
+    if (days === 0) return "Waiting today";
+    if (days === 1) return "Waiting 1 day";
+    return `Waiting ${days} days`;
+  };
+
+  const state = {
+    claims: [],
+    counts: {},
+    filter: "needs_action",
+    search: "",
+    sort: "waiting",
+    selected: null,
+    detail: null,
+    loadingQueue: false,
+    loadingDetail: false,
+    queueError: "",
+    detailError: "",
+  };
+
+  let toastTimer = null;
+  function toast(text) {
+    const el = $("#toast");
+    el.textContent = text;
+    el.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add("hidden"), 3600);
+  }
+
+  async function api(path, options = {}) {
+    const response = await fetch(path, {
+      headers: { "Content-Type": "application/json" },
+      ...options,
+    });
+    if (response.status === 401) {
+      // The ops session expired or was revoked: send the adjuster to sign in.
+      window.location.href = "/login";
+      throw new Error("Please sign in again.");
+    }
+    let data = {};
+    try { data = await response.json(); } catch (_) { /* empty body */ }
+    if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
+    return data;
+  }
+
+  function visibleClaims() {
+    const query = state.search.trim().toLowerCase();
+    const filtered = state.claims.filter((claim) => {
+      if (state.filter !== "all" && claim.group !== state.filter) return false;
+      if (!query) return true;
+      return [
+        claim.claim_id, claim.policy_no, claim.vehicle, claim.reg_no,
+        claim.holder_name, claim.description, claim.claim_type_label,
+      ].some((value) => String(value || "").toLowerCase().includes(query));
+    });
+    const byOldest = (a, b) => String(a.reported_at).localeCompare(String(b.reported_at));
+    const byWaiting = (a, b) =>
+      (Number(Boolean(a.closed)) - Number(Boolean(b.closed)))
+      || String(lastUpdateAt(a)).localeCompare(String(lastUpdateAt(b)));
+    if (state.sort === "waiting") filtered.sort(byWaiting);
+    else if (state.sort === "newest") filtered.sort((a, b) => byOldest(b, a));
+    else if (state.sort === "amount") filtered.sort((a, b) => (b.estimate_total_inr || 0) - (a.estimate_total_inr || 0));
+    else filtered.sort(byOldest);
+    return filtered;
+  }
+
+  function renderCounts() {
+    document.querySelectorAll("[data-count]").forEach((el) => {
+      el.textContent = state.counts[el.dataset.count] ?? 0;
+    });
+  }
+
+  function renderQueue() {
+    renderCounts();
+    const list = $("#queue-list");
+    const claims = visibleClaims();
+    $("#queue-count").textContent = claims.length === 1 ? "1 claim" : `${claims.length} claims`;
+
+    if (state.loadingQueue) {
+      $("#queue-count").textContent = "Loading…";
+      list.innerHTML = `<div class="skeleton-list">${Array.from({ length: 4 }, () => `<div class="skeleton-item"></div>`).join("")}</div>`;
+      return;
+    }
+    if (state.queueError) {
+      list.innerHTML = `<div class="queue-error">
+        <h2>We couldn't load the queue</h2>
+        <p>${esc(state.queueError)}</p>
+        <button type="button" class="tab" id="retry-queue">Try again</button>
+      </div>`;
+      const retry = $("#retry-queue");
+      if (retry) retry.addEventListener("click", loadQueue);
+      return;
+    }
+    if (!claims.length) {
+      if (state.claims.length) {
+        list.innerHTML = `<div class="queue-empty">
+          <h2>Nothing matches</h2>
+          <p>No claims match this filter or search.</p>
+          <button type="button" class="tab" id="clear-filters">Show all claims</button>
+        </div>`;
+        const clear = $("#clear-filters");
+        if (clear) clear.addEventListener("click", () => {
+          state.search = "";
+          state.filter = "all";
+          $("#search").value = "";
+          document.querySelectorAll("#tabs .tab").forEach((el) => {
+            const on = el.dataset.filter === "all";
+            el.classList.toggle("active", on);
+            el.setAttribute("aria-selected", String(on));
+          });
+          renderQueue();
+        });
+      } else {
+        list.innerHTML = `<div class="queue-empty"><h2>Nothing here</h2><p>No claims in the queue yet. New customer submissions appear here automatically.</p></div>`;
+      }
+      return;
+    }
+
+    list.innerHTML = claims.map((claim) => {
+      const left = claim.closed
+        ? `<span class="muted">Closed</span>`
+        : claim.missing_count
+          ? `<span class="needs">${claim.missing_count} doc${claim.missing_count === 1 ? "" : "s"} needed</span>`
+          : `<span class="muted">Documents complete</span>`;
+      const right = claim.closed
+        ? `<span class="qi-amount">${money(claim.estimate_total_inr)}</span>`
+        : `<span class="qi-right"><span class="qi-amount">${money(claim.estimate_total_inr)}</span><span class="muted">·</span><span class="qi-wait${isStale(claim) ? " stale" : ""}">${esc(waitingLabel(claim))}</span></span>`;
+      return `
+        <button type="button" class="queue-item${claim.claim_id === state.selected ? " selected" : ""}" data-claim-id="${esc(claim.claim_id)}">
+          <span class="qi-top">
+            <span class="badge tone-${esc(claim.status_tone)}">${esc(claim.status_label)}</span>
+            <span class="qi-id">${esc(claim.claim_id)}</span>
+          </span>
+          <span class="qi-title">${esc(claim.claim_type_label)}${claim.vehicle ? " · " + esc(claim.vehicle) : ""}</span>
+          <span class="qi-meta">
+            <span>${esc(claim.holder_name || "Policyholder")}</span>
+            <span>${esc(claim.policy_no)}</span>
+            <span>${esc(claim.garage_name || "")}</span>
+          </span>
+          <span class="qi-foot">
+            ${left}
+            ${right}
+          </span>
+        </button>`;
+    }).join("");
+
+    list.querySelectorAll("[data-claim-id]").forEach((el) => {
+      el.addEventListener("click", () => selectClaim(el.dataset.claimId));
+    });
+  }
+
+  async function loadQueue() {
+    state.loadingQueue = true;
+    state.queueError = "";
+    renderQueue();
+    try {
+      const data = await api("/api/ops/queue");
+      state.claims = data.claims || [];
+      state.counts = data.counts || {};
+      state.loadingQueue = false;
+      renderQueue();
+    } catch (error) {
+      state.loadingQueue = false;
+      state.queueError = error.message;
+      renderQueue();
+    }
+  }
+
+  function showDetailShell() {
+    document.body.dataset.view = "detail";
+  }
+
+  async function selectClaim(claimId) {
+    state.selected = claimId;
+    state.detailError = "";
+    state.loadingDetail = true;
+    state.detail = null;
+    renderQueue();
+    showDetailShell();
+    renderDetail();
+    try {
+      const data = await api(`/api/ops/claims/${encodeURIComponent(claimId)}`);
+      state.detail = data;
+      state.loadingDetail = false;
+      renderDetail();
+    } catch (error) {
+      state.loadingDetail = false;
+      state.detailError = error.message;
+      renderDetail();
+    }
+  }
+
+  function nextBoxClass(tone) {
+    if (tone === "good") return " good";
+    if (tone === "bad") return " bad";
+    return "";
+  }
+
+  function renderDetail() {
+    const body = $("#detail-body");
+    if (state.loadingDetail) {
+      body.innerHTML = `<button type="button" class="back" id="back-button">← Back to queue</button>
+        <p class="detail-loading">Loading claim…</p>`;
+      bindBack();
+      return;
+    }
+    if (state.detailError) {
+      body.innerHTML = `<button type="button" class="back" id="back-button">← Back to queue</button>
+        <div class="queue-error">
+          <h2>We couldn't load this claim</h2>
+          <p>${esc(state.detailError)}</p>
+          <button type="button" class="tab" id="retry-detail">Try again</button>
+        </div>`;
+      bindBack();
+      const retry = $("#retry-detail");
+      if (retry) retry.addEventListener("click", () => selectClaim(state.selected));
+      return;
+    }
+    if (!state.detail) {
+      body.innerHTML = `<div class="detail-empty">
+        <h2>Select a claim</h2>
+        <p>Pick a claim from the queue to see the policy, vehicle, documents, estimate and recorded status history.</p>
+      </div>`;
+      return;
+    }
+
+    const data = state.detail;
+    const claim = data.claim;
+    const missing = data.documents.filter((doc) => doc.required && !doc.submitted);
+    const documents = data.documents.map((doc) => {
+      if (!doc.required) {
+        return `<div class="doc-line"><span>${esc(doc.label)}</span><span class="status-na">${doc.submitted ? "Sent" : "Not required"}</span></div>`;
+      }
+      return `<div class="doc-line${doc.submitted ? "" : " missing"}">
+        <span>${esc(doc.label)}</span>
+        <span class="${doc.submitted ? "status-ok" : "status-missing"}">${doc.submitted ? "Received" : "Needed"}</span>
+      </div>`;
+    }).join("");
+
+    const estimate = data.estimate.map((line) => `
+      <div class="line"><span>${esc(line.item)} <small>· ${esc(line.part_type)}</small></span><strong>${money(line.amount_inr)}</strong></div>`).join("");
+
+    const timeline = (data.timeline || []).length ? data.timeline.map((event) => `
+      <li>
+        <div class="tl-label">${esc(event.label)}</div>
+        <div class="tl-when">${esc(fmtDateTime(event.at))}</div>
+        ${event.actor && event.actor.name
+          ? `<div class="tl-actor">Recorded by ${esc(event.actor.name)}</div>`
+          : `<div class="tl-actor unattributed">No adjuster recorded</div>`}
+        ${event.detail ? `<div class="tl-detail">${esc(event.detail)}</div>` : ""}
+      </li>`).join("") : `<li><div class="tl-label">No status events recorded</div></li>`;
+
+    const cause = (data.declarations || {}).cause;
+    const transitions = data.allowed_transitions || [];
+    const action = transitions.length ? `
+      <form class="action-form" id="status-form">
+        <label>Move claim to
+          <select id="status-select" required>
+            ${transitions.map((t) => `<option value="${esc(t.status)}">${esc(t.label)} — ${esc(t.status.replace(/_/g, " ").toLowerCase())}</option>`).join("")}
+          </select>
+        </label>
+        <label>Note for the customer
+          <textarea id="status-note" maxlength="280" required
+            placeholder="Explain what changed and what happens next, in plain language."></textarea>
+          <span class="hint">This note appears in the customer's claim timeline. 3–280 characters.</span>
+        </label>
+        <div class="action-error" id="action-error" role="alert"></div>
+        <button type="submit" id="status-submit">Send update</button>
+      </form>`
+      : `<p class="closed-note">This claim is closed. No further status changes are available.</p>`;
+
+    body.innerHTML = `
+      <button type="button" class="back" id="back-button">← Back to queue</button>
+      <div class="detail-head">
+        <div>
+          <div class="eyebrow">${esc(claim.claim_id)} · ${esc(claim.policy_no)}</div>
+          <h1>${esc(claim.claim_type_label)}${claim.vehicle ? " · " + esc(claim.vehicle) : ""}</h1>
+          <p class="sub">Incident ${esc(fmtDate(claim.incident_date))} · Reported ${esc(age(claim.reported_at))}</p>
+          <p class="sub waiting-line">
+            <span>Last update to customer ${esc(fmtDateTime(lastUpdateAt(claim)))}</span>
+            ${claim.closed ? "" : `<span class="waiting-chip${isStale(claim) ? " stale" : ""}">${esc(waitingLabel(claim))}</span>`}
+          </p>
+        </div>
+        <span class="badge tone-${esc(claim.status_tone)}">${esc(claim.status_label)}</span>
+      </div>
+
+      <div class="next-box${nextBoxClass(claim.status_tone)}">
+        <strong>Next action</strong>${esc(claim.next_action)}
+      </div>
+
+      <div class="detail-grid">
+        <section class="panel">
+          <h2>Customer &amp; policy</h2>
+          <dl class="kv">
+            <dt>Customer</dt><dd>${esc(data.customer.name || "—")}</dd>
+            <dt>Email</dt><dd>${esc(data.customer.email || "—")}</dd>
+            <dt>Policy</dt><dd>${esc(data.policy.policy_no)}</dd>
+            <dt>Vehicle</dt><dd>${esc(data.policy.vehicle || "—")}</dd>
+            <dt>Registration</dt><dd>${esc(data.policy.reg_no || "—")}</dd>
+            <dt>Cover</dt><dd>${esc(fmtDate(data.policy.start_date))} – ${esc(fmtDate(data.policy.end_date))}</dd>
+            <dt>Garage</dt><dd>${esc(claim.garage_name || "—")}${claim.garage_network ? " (network)" : ""}</dd>
+          </dl>
+        </section>
+
+        <section class="panel">
+          <h2>Incident</h2>
+          <p>${esc(claim.description || "No description provided.")}</p>
+          <dl class="kv">
+            <dt>Incident date</dt><dd>${esc(fmtDate(claim.incident_date))}</dd>
+            <dt>Reported</dt><dd>${esc(fmtDateTime(claim.reported_at))}</dd>
+            <dt>Cause</dt><dd>${esc(cause ? String(cause).replace(/_/g, " ") : "—")}</dd>
+            <dt>Valid licence</dt><dd>${yesNo((data.declarations || {}).driver_had_valid_licence)}</dd>
+            <dt>Alcohol involved</dt><dd>${yesNo((data.declarations || {}).alcohol_involved)}</dd>
+            <dt>Commercial use</dt><dd>${yesNo((data.declarations || {}).commercial_use)}</dd>
+          </dl>
+        </section>
+
+        <section class="panel">
+          <h2>Documents${missing.length ? ` — ${missing.length} needed` : ""}</h2>
+          <div class="docs">${documents}</div>
+        </section>
+
+        <section class="panel">
+          <h2>Repair estimate</h2>
+          <div class="estimate">${estimate || `<div class="line"><span>No estimate lines</span></div>`}</div>
+          <div class="total">Total estimate <strong>${money(claim.estimate_total_inr)}</strong></div>
+          ${claim.approved_amount_inr != null ? `<div class="total">Approved amount <strong>${money(claim.approved_amount_inr)}</strong></div>` : ""}
+        </section>
+
+        <section class="panel span-2">
+          <h2>Status history</h2>
+          <ul class="timeline">${timeline}</ul>
+          <p class="history-note">Only recorded status events are shown. Updates sent from this app appear here and in the customer's timeline immediately. Claims worked before adjuster tracking show no adjuster.</p>
+        </section>
+
+        <section class="panel action-panel span-2">
+          <h2>Update the customer</h2>
+          ${action}
+        </section>
+      </div>`;
+
+    bindBack();
+    const form = $("#status-form");
+    if (form) form.addEventListener("submit", submitStatus);
+  }
+
+  function bindBack() {
+    const back = $("#back-button");
+    if (back) back.addEventListener("click", () => { document.body.dataset.view = "queue"; });
+  }
+
+  async function submitStatus(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = $("#status-submit", form);
+    const errorBox = $("#action-error", form);
+    const status = $("#status-select", form).value;
+    const note = $("#status-note", form).value.trim();
+    errorBox.classList.remove("show");
+    errorBox.textContent = "";
+
+    if (note.length < 3) {
+      errorBox.textContent = "Add a short note for the customer.";
+      errorBox.classList.add("show");
+      return;
+    }
+
+    button.disabled = true;
+    const original = button.textContent;
+    button.textContent = "Sending…";
+    try {
+      const data = await api(`/api/ops/claims/${encodeURIComponent(state.selected)}/status`, {
+        method: "POST",
+        body: JSON.stringify({ status, note }),
+      });
+      state.detail = data;
+      state.loadingDetail = false;
+      renderDetail();
+      toast("Update sent — it's now in the customer's timeline.");
+      loadQueue();
+    } catch (error) {
+      errorBox.textContent = error.message;
+      errorBox.classList.add("show");
+      button.disabled = false;
+      button.textContent = original;
+    }
+  }
+
+  // ---- events ----
+  $("#search").addEventListener("input", (event) => {
+    state.search = event.target.value;
+    renderQueue();
+  });
+  $("#sort").addEventListener("change", (event) => {
+    state.sort = event.target.value;
+    renderQueue();
+  });
+  $("#tabs").addEventListener("click", (event) => {
+    const tab = event.target.closest("[data-filter]");
+    if (!tab) return;
+    state.filter = tab.dataset.filter;
+    document.querySelectorAll("#tabs .tab").forEach((el) => {
+      const on = el === tab;
+      el.classList.toggle("active", on);
+      el.setAttribute("aria-selected", String(on));
+    });
+    renderQueue();
+  });
+
+  // Keyboard: "/" jumps to search, Escape clears it — quick for a touch typist.
+  document.addEventListener("keydown", (event) => {
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    if (event.key === "/" && !typing) {
+      event.preventDefault();
+      $("#search").focus();
+    } else if (event.key === "Escape" && document.activeElement === $("#search")) {
+      $("#search").value = "";
+      state.search = "";
+      renderQueue();
+    }
+  });
+
+  $("#signout").addEventListener("click", async () => {
+    try { await api("/api/ops/logout", { method: "POST" }); } catch (_) { /* ignore */ }
+    window.location.href = "/login";
+  });
+
+  (async function init() {
+    try {
+      const me = await api("/api/ops/me");
+      const staff = $("#staff");
+      if (staff) staff.textContent = `Signed in as ${me.user.name}`;
+    } catch (_) { /* a 401 already redirects to /login */ }
+    await loadQueue();
+    if (window.matchMedia("(min-width: 901px)").matches) {
+      const first = visibleClaims()[0];
+      if (first) selectClaim(first.claim_id);
+    }
+  })();
+</script>
+</body>
+</html>

@@ -1,0 +1,528 @@
+{
+  "claims": [
+    {
+      "claim_id": "CL-0101",
+      "policy_no": "MP-1008",
+      "claim_type": "accident",
+      "incident_date": "2026-02-10",
+      "reported_at": "2026-02-10T19:20:00",
+      "garage_id": "G-08",
+      "description": "Rear-ended at a signal on EM Bypass.",
+      "declarations": {
+        "driver_had_valid_licence": true,
+        "alcohol_involved": false,
+        "commercial_use": false,
+        "cause": "collision"
+      },
+      "documents_submitted": [
+        "RC",
+        "DRIVING_LICENCE",
+        "REPAIR_ESTIMATE",
+        "PHOTOS"
+      ],
+      "estimate": [
+        {
+          "item": "Rear bumper",
+          "part_type": "plastic",
+          "amount_inr": 9000
+        },
+        {
+          "item": "Tail lamp",
+          "part_type": "plastic",
+          "amount_inr": 4000
+        },
+        {
+          "item": "Paint",
+          "part_type": "paint",
+          "amount_inr": 3000
+        },
+        {
+          "item": "Labour",
+          "part_type": "labour",
+          "amount_inr": 3000
+        }
+      ],
+      "status": "SETTLED",
+      "status_updated_at": "2026-02-18T12:00:00",
+      "reminders_sent": 0,
+      "last_reminder_at": null,
+      "approved_amount_inr": 18000
+    },
+    {
+      "claim_id": "CL-0102",
+      "policy_no": "MP-1008",
+      "claim_type": "accident",
+      "incident_date": "2026-07-22",
+      "reported_at": "2026-07-23T09:05:00",
+      "garage_id": "G-08",
+      "description": "Side-swiped by a bus, front left door and fender dented.",
+      "declarations": {
+        "driver_had_valid_licence": true,
+        "alcohol_involved": false,
+        "commercial_use": false,
+        "cause": "collision"
+      },
+      "documents_submitted": [
+        "RC",
+        "DRIVING_LICENCE",
+        "REPAIR_ESTIMATE",
+        "PHOTOS"
+      ],
+      "estimate": [
+        {
+          "item": "Front left door",
+          "part_type": "metal",
+          "amount_inr": 12000
+        },
+        {
+          "item": "Fender",
+          "part_type": "metal",
+          "amount_inr": 7500
+        },
+        {
+          "item": "Paint",
+          "part_type": "paint",
+          "amount_inr": 4000
+        },
+        {
+          "item": "Labour",
+          "part_type": "labour",
+          "amount_inr": 4000
+        }
+      ],
+      "status": "SETTLED",
+      "status_updated_at": "2026-08-01T15:30:00",
+      "reminders_sent": 0,
+      "last_reminder_at": null,
+      "approved_amount_inr": 26500
+    },
+    {
+      "claim_id": "CL-0103",
+      "policy_no": "MP-1002",
+      "claim_type": "accident",
+      "incident_date": "2026-06-03",
+      "reported_at": "2026-06-03T21:40:00",
+      "garage_id": "G-03",
+      "description": "Hit a pillar while reversing in a mall parking.",
+      "declarations": {
+        "driver_had_valid_licence": true,
+        "alcohol_involved": false,
+        "commercial_use": false,
+        "cause": "collision"
+      },
+      "documents_submitted": [
+        "RC",
+        "DRIVING_LICENCE",
+        "REPAIR_ESTIMATE",
+        "PHOTOS"
+      ],
+      "estimate": [
+        {
+          "item": "Rear bumper",
+          "part_type": "plastic",
+          "amount_inr": 6000
+        },
+        {
+          "item": "Paint",
+          "part_type": "paint",
+          "amount_inr": 2500
+        },
+        {
+          "item": "Labour",
+          "part_type": "labour",
+          "amount_inr": 2000
+        }
+      ],
+      "status": "SETTLED",
+      "status_updated_at": "2026-06-10T11:00:00",
+      "reminders_sent": 0,
+      "last_reminder_at": null,
+      "approved_amount_inr": 5875
+    },
+    {
+      "claim_id": "CL-0104",
+      "policy_no": "MP-1006",
+      "claim_type": "glass",
+      "incident_date": "2026-10-14",
+      "reported_at": "2026-10-14T08:30:00",
+      "garage_id": "G-01",
+      "description": "Stone hit the windshield on the airport road.",
+      "declarations": {
+        "driver_had_valid_licence": true,
+        "alcohol_involved": false,
+        "commercial_use": false,
+        "cause": "collision"
+      },
+      "documents_submitted": [
+        "RC",
+        "PHOTOS",
+        "REPAIR_ESTIMATE"
+      ],
+      "estimate": [
+        {
+          "item": "Windshield",
+          "part_type": "glass",
+          "amount_inr": 9500
+        },
+        {
+          "item": "Labour",
+          "part_type": "labour",
+          "amount_inr": 1500
+        }
+      ],
+      "status": "FAST_TRACK_APPROVED",
+      "status_updated_at": "2026-10-14T08:31:00",
+      "reminders_sent": 0,
+      "last_reminder_at": null,
+      "approved_amount_inr": 10000
+    },
+    {
+      "claim_id": "CL-0105",
+      "policy_no": "MP-1012",
+      "claim_type": "accident",
+      "incident_date": "2026-10-20",
+      "reported_at": "2026-10-21T10:00:00",
+      "garage_id": "G-11",
+      "description": "Minor collision with an auto-rickshaw.",
+      "declarations": {
+        "driver_had_valid_licence": false,
+        "alcohol_involved": false,
+        "commercial_use": false,
+        "cause": "collision"
+      },
+      "documents_submitted": [
+        "RC",
+        "REPAIR_ESTIMATE",
+        "PHOTOS"
+      ],
+      "estimate": [
+        {
+          "item": "Front bumper",
+          "part_type": "plastic",
+          "amount_inr": 5000
+        },
+        {
+          "item": "Labour",
+          "part_type": "labour",
+          "amount_inr": 1500
+        }
+      ],
+      "status": "REJECTED",
+      "status_updated_at": "2026-10-23T16:00:00",
+      "reminders_sent": 0,
+      "last_reminder_at": null
+    },
+    {
+      "claim_id": "CL-0106",
+      "policy_no": "MP-1004",
+      "claim_type": "flood",
+      "incident_date": "2026-11-02",
+      "reported_at": "2026-11-03T11:15:00",
+      "garage_id": "G-05",
+      "description": "Car parked in basement got waterlogged during heavy rain.",
+      "declarations": {
+        "driver_had_valid_licence": true,
+        "alcohol_involved": false,
+        "commercial_use": false,
+        "cause": "collision"
+      },
+      "documents_submitted": [
+        "RC",
+        "PHOTOS",
+        "REPAIR_ESTIMATE"
+      ],
+      "estimate": [
+        {
+          "item": "Carpet and upholstery",
+          "part_type": "plastic",
+          "amount_inr": 22000
+        },
+        {
+          "item": "Wiring repair",
+          "part_type": "plastic",
+          "amount_inr": 15000
+        },
+        {
+          "item": "Labour",
+          "part_type": "labour",
+          "amount_inr": 9000
+        }
+      ],
+      "status": "SETTLED",
+      "status_updated_at": "2026-11-14T13:00:00",
+      "reminders_sent": 0,
+      "last_reminder_at": null,
+      "approved_amount_inr": 26500
+    },
+    {
+      "claim_id": "CL-0110",
+      "policy_no": "MP-1011",
+      "claim_type": "accident",
+      "incident_date": "2026-12-04",
+      "reported_at": "2026-12-04T18:10:00",
+      "garage_id": "G-10",
+      "description": "Scraped the left side against a divider.",
+      "declarations": {
+        "driver_had_valid_licence": true,
+        "alcohol_involved": false,
+        "commercial_use": false,
+        "cause": "collision"
+      },
+      "documents_submitted": [
+        "RC",
+        "DRIVING_LICENCE",
+        "REPAIR_ESTIMATE",
+        "PHOTOS"
+      ],
+      "estimate": [
+        {
+          "item": "Left rear door",
+          "part_type": "metal",
+          "amount_inr": 8000
+        },
+        {
+          "item": "Paint",
+          "part_type": "paint",
+          "amount_inr": 4000
+        },
+        {
+          "item": "Labour",
+          "part_type": "labour",
+          "amount_inr": 3000
+        }
+      ],
+      "status": "FAST_TRACK_APPROVED",
+      "status_updated_at": "2026-12-05T10:00:00",
+      "reminders_sent": 0,
+      "last_reminder_at": null,
+      "approved_amount_inr": 9800
+    },
+    {
+      "claim_id": "CL-0111",
+      "policy_no": "MP-1010",
+      "claim_type": "accident",
+      "incident_date": "2026-11-20",
+      "reported_at": "2026-12-08T10:00:00",
+      "garage_id": "G-01",
+      "description": "Hit a speed breaker hard, front bumper and fog lamp broken.",
+      "declarations": {
+        "driver_had_valid_licence": true,
+        "alcohol_involved": false,
+        "commercial_use": false,
+        "cause": "collision"
+      },
+      "documents_submitted": [
+        "RC",
+        "PHOTOS"
+      ],
+      "estimate": [
+        {
+          "item": "Front bumper",
+          "part_type": "plastic",
+          "amount_inr": 12000
+        },
+        {
+          "item": "Fog lamp",
+          "part_type": "plastic",
+          "amount_inr": 3000
+        },
+        {
+          "item": "Labour",
+          "part_type": "labour",
+          "amount_inr": 2500
+        }
+      ],
+      "status": "DOCS_PENDING",
+      "status_updated_at": "2026-12-08T10:00:00",
+      "reminders_sent": 1,
+      "last_reminder_at": "2026-12-09T10:00:00"
+    },
+    {
+      "claim_id": "CL-0112",
+      "policy_no": "MP-1001",
+      "claim_type": "glass",
+      "incident_date": "2026-11-15",
+      "reported_at": "2026-12-10T09:00:00",
+      "garage_id": "G-01",
+      "description": "Rear windshield cracked by a falling branch.",
+      "declarations": {
+        "driver_had_valid_licence": true,
+        "alcohol_involved": false,
+        "commercial_use": false,
+        "cause": "collision"
+      },
+      "documents_submitted": [
+        "RC"
+      ],
+      "estimate": [
+        {
+          "item": "Rear windshield",
+          "part_type": "glass",
+          "amount_inr": 11000
+        },
+        {
+          "item": "Labour",
+          "part_type": "labour",
+          "amount_inr": 1500
+        }
+      ],
+      "status": "DOCS_PENDING",
+      "status_updated_at": "2026-12-10T09:00:00",
+      "reminders_sent": 1,
+      "last_reminder_at": "2026-12-11T09:00:00"
+    },
+    {
+      "claim_id": "CL-0113",
+      "policy_no": "MP-1009",
+      "claim_type": "accident",
+      "incident_date": "2026-11-10",
+      "reported_at": "2026-11-20T10:00:00",
+      "garage_id": "G-09",
+      "description": "Bumper cracked in a parking lot.",
+      "declarations": {
+        "driver_had_valid_licence": true,
+        "alcohol_involved": false,
+        "commercial_use": false,
+        "cause": "collision"
+      },
+      "documents_submitted": [
+        "RC"
+      ],
+      "estimate": [
+        {
+          "item": "Front bumper",
+          "part_type": "plastic",
+          "amount_inr": 4000
+        },
+        {
+          "item": "Labour",
+          "part_type": "labour",
+          "amount_inr": 1000
+        }
+      ],
+      "status": "DOCS_PENDING",
+      "status_updated_at": "2026-11-20T10:00:00",
+      "reminders_sent": 3,
+      "last_reminder_at": "2026-11-29T10:00:00"
+    },
+    {
+      "claim_id": "CL-0114",
+      "policy_no": "MP-1004",
+      "claim_type": "accident",
+      "incident_date": "2026-11-25",
+      "reported_at": "2026-12-01T10:00:00",
+      "garage_id": "G-05",
+      "description": "Dent on the bonnet from a falling coconut.",
+      "declarations": {
+        "driver_had_valid_licence": true,
+        "alcohol_involved": false,
+        "commercial_use": false,
+        "cause": "collision"
+      },
+      "documents_submitted": [
+        "RC",
+        "PHOTOS"
+      ],
+      "estimate": [
+        {
+          "item": "Bonnet",
+          "part_type": "metal",
+          "amount_inr": 9000
+        },
+        {
+          "item": "Paint",
+          "part_type": "paint",
+          "amount_inr": 3000
+        },
+        {
+          "item": "Labour",
+          "part_type": "labour",
+          "amount_inr": 2000
+        }
+      ],
+      "status": "DOCS_PENDING",
+      "status_updated_at": "2026-12-01T10:00:00",
+      "reminders_sent": 3,
+      "last_reminder_at": "2026-12-07T10:00:00"
+    },
+    {
+      "claim_id": "CL-0115",
+      "policy_no": "MP-1002",
+      "claim_type": "accident",
+      "incident_date": "2026-11-18",
+      "reported_at": "2026-11-19T12:00:00",
+      "garage_id": "G-03",
+      "description": "Collision at a junction, front grille and bonnet damaged.",
+      "declarations": {
+        "driver_had_valid_licence": true,
+        "alcohol_involved": false,
+        "commercial_use": false,
+        "cause": "collision"
+      },
+      "documents_submitted": [
+        "RC",
+        "DRIVING_LICENCE",
+        "REPAIR_ESTIMATE",
+        "PHOTOS"
+      ],
+      "estimate": [
+        {
+          "item": "Bonnet",
+          "part_type": "metal",
+          "amount_inr": 16000
+        },
+        {
+          "item": "Grille",
+          "part_type": "plastic",
+          "amount_inr": 5000
+        },
+        {
+          "item": "Paint",
+          "part_type": "paint",
+          "amount_inr": 6000
+        },
+        {
+          "item": "Labour",
+          "part_type": "labour",
+          "amount_inr": 6000
+        }
+      ],
+      "status": "MANUAL_REVIEW",
+      "status_updated_at": "2026-12-10T09:00:00",
+      "reminders_sent": 0,
+      "last_reminder_at": null
+    },
+    {
+      "claim_id": "CL-0116",
+      "policy_no": "MP-1006",
+      "claim_type": "theft",
+      "incident_date": "2026-11-10",
+      "reported_at": "2026-11-10T23:30:00",
+      "garage_id": "G-01",
+      "description": "Car stolen from outside the house overnight.",
+      "declarations": {
+        "driver_had_valid_licence": true,
+        "alcohol_involved": false,
+        "commercial_use": false,
+        "cause": "collision"
+      },
+      "documents_submitted": [
+        "RC",
+        "DRIVING_LICENCE",
+        "FIR",
+        "BOTH_KEYS"
+      ],
+      "estimate": [
+        {
+          "item": "Vehicle (theft)",
+          "part_type": "total",
+          "amount_inr": 380000
+        }
+      ],
+      "status": "SENIOR_REVIEW",
+      "status_updated_at": "2026-12-11T12:00:00",
+      "reminders_sent": 0,
+      "last_reminder_at": null
+    }
+  ]
+}

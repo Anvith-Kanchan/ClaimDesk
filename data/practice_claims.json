@@ -1,0 +1,253 @@
+{
+  "claims": [
+    {
+      "claim_id": "PC-1",
+      "policy_no": "MP-1006",
+      "claim_type": "accident",
+      "incident_date": "2026-12-01",
+      "reported_at": "2026-12-01T20:00:00",
+      "garage_id": "G-01",
+      "description": "Reversed into a pole; rear bumper cracked.",
+      "declarations": {
+        "driver_had_valid_licence": true,
+        "alcohol_involved": false,
+        "commercial_use": false,
+        "cause": "collision"
+      },
+      "documents_submitted": [
+        "RC",
+        "DRIVING_LICENCE",
+        "REPAIR_ESTIMATE",
+        "PHOTOS"
+      ],
+      "estimate": [
+        {
+          "item": "Rear bumper",
+          "part_type": "plastic",
+          "amount_inr": 7000
+        },
+        {
+          "item": "Paint",
+          "part_type": "paint",
+          "amount_inr": 3000
+        },
+        {
+          "item": "Labour",
+          "part_type": "labour",
+          "amount_inr": 2000
+        }
+      ]
+    },
+    {
+      "claim_id": "PC-2",
+      "policy_no": "MP-1012",
+      "claim_type": "accident",
+      "incident_date": "2026-12-03",
+      "reported_at": "2026-12-03T13:00:00",
+      "garage_id": "G-11",
+      "description": "A bike hit the front right door.",
+      "declarations": {
+        "driver_had_valid_licence": true,
+        "alcohol_involved": false,
+        "commercial_use": false,
+        "cause": "collision"
+      },
+      "documents_submitted": [
+        "RC",
+        "DRIVING_LICENCE",
+        "PHOTOS"
+      ],
+      "estimate": [
+        {
+          "item": "Front right door",
+          "part_type": "metal",
+          "amount_inr": 9000
+        },
+        {
+          "item": "Paint",
+          "part_type": "paint",
+          "amount_inr": 3000
+        },
+        {
+          "item": "Labour",
+          "part_type": "labour",
+          "amount_inr": 2500
+        }
+      ]
+    },
+    {
+      "claim_id": "PC-3",
+      "policy_no": "MP-1003",
+      "claim_type": "accident",
+      "incident_date": "2026-11-01",
+      "reported_at": "2026-11-12T10:30:00",
+      "garage_id": "G-04",
+      "description": "Bumper damaged during Diwali traffic; reported late.",
+      "declarations": {
+        "driver_had_valid_licence": true,
+        "alcohol_involved": false,
+        "commercial_use": false,
+        "cause": "collision"
+      },
+      "documents_submitted": [
+        "RC",
+        "DRIVING_LICENCE",
+        "REPAIR_ESTIMATE",
+        "PHOTOS"
+      ],
+      "estimate": [
+        {
+          "item": "Front bumper",
+          "part_type": "plastic",
+          "amount_inr": 8000
+        },
+        {
+          "item": "Labour",
+          "part_type": "labour",
+          "amount_inr": 2000
+        }
+      ]
+    },
+    {
+      "claim_id": "PC-4",
+      "policy_no": "MP-1004",
+      "claim_type": "accident",
+      "incident_date": "2026-11-20",
+      "reported_at": "2026-11-20T17:45:00",
+      "garage_id": "G-05",
+      "description": "T-boned at a junction.",
+      "declarations": {
+        "driver_had_valid_licence": true,
+        "alcohol_involved": false,
+        "commercial_use": false,
+        "cause": "collision"
+      },
+      "documents_submitted": [
+        "RC",
+        "DRIVING_LICENCE",
+        "REPAIR_ESTIMATE",
+        "PHOTOS"
+      ],
+      "estimate": [
+        {
+          "item": "Front left door",
+          "part_type": "metal",
+          "amount_inr": 18000
+        },
+        {
+          "item": "Fender",
+          "part_type": "metal",
+          "amount_inr": 9000
+        },
+        {
+          "item": "Front bumper",
+          "part_type": "plastic",
+          "amount_inr": 8000
+        },
+        {
+          "item": "Paint",
+          "part_type": "paint",
+          "amount_inr": 7000
+        },
+        {
+          "item": "Labour",
+          "part_type": "labour",
+          "amount_inr": 6000
+        }
+      ]
+    },
+    {
+      "claim_id": "PC-5",
+      "policy_no": "MP-1011",
+      "claim_type": "theft",
+      "incident_date": "2026-10-15",
+      "reported_at": "2026-10-16T08:00:00",
+      "garage_id": "G-10",
+      "description": "Car stolen from an office parking lot.",
+      "declarations": {
+        "driver_had_valid_licence": true,
+        "alcohol_involved": false,
+        "commercial_use": false,
+        "cause": "collision"
+      },
+      "documents_submitted": [
+        "RC",
+        "DRIVING_LICENCE",
+        "FIR",
+        "BOTH_KEYS"
+      ],
+      "estimate": [
+        {
+          "item": "Vehicle (theft)",
+          "part_type": "total",
+          "amount_inr": 400000
+        }
+      ]
+    },
+    {
+      "claim_id": "PC-6",
+      "policy_no": "MP-1001",
+      "claim_type": "accident",
+      "incident_date": "2026-11-28",
+      "reported_at": "2026-11-28T11:00:00",
+      "garage_id": "G-01",
+      "description": "Engine stopped and won't start; no collision.",
+      "declarations": {
+        "driver_had_valid_licence": true,
+        "alcohol_involved": false,
+        "commercial_use": false,
+        "cause": "mechanical_breakdown"
+      },
+      "documents_submitted": [
+        "RC",
+        "DRIVING_LICENCE",
+        "REPAIR_ESTIMATE",
+        "PHOTOS"
+      ],
+      "estimate": [
+        {
+          "item": "Engine repair",
+          "part_type": "metal",
+          "amount_inr": 40000
+        },
+        {
+          "item": "Labour",
+          "part_type": "labour",
+          "amount_inr": 8000
+        }
+      ]
+    },
+    {
+      "claim_id": "PC-7",
+      "policy_no": "MP-1011",
+      "claim_type": "glass",
+      "incident_date": "2026-10-25",
+      "reported_at": "2026-10-25T09:30:00",
+      "garage_id": "G-10",
+      "description": "Small crack in the windshield from a stone.",
+      "declarations": {
+        "driver_had_valid_licence": true,
+        "alcohol_involved": false,
+        "commercial_use": false,
+        "cause": "collision"
+      },
+      "documents_submitted": [
+        "RC",
+        "PHOTOS",
+        "REPAIR_ESTIMATE"
+      ],
+      "estimate": [
+        {
+          "item": "Windshield",
+          "part_type": "glass",
+          "amount_inr": 3500
+        },
+        {
+          "item": "Labour",
+          "part_type": "labour",
+          "amount_inr": 800
+        }
+      ]
+    }
+  ]
+}
