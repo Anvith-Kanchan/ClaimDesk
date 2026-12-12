@@ -9,6 +9,10 @@ from unittest.mock import Mock, patch
 import ops_server
 
 
+class FakeAPITimeoutError(Exception):
+    pass
+
+
 class ClaimsReviewerTests(unittest.TestCase):
     def setUp(self):
         self.client = ops_server.app.test_client()
@@ -112,7 +116,10 @@ class ClaimsReviewerTests(unittest.TestCase):
         fake_client = Mock()
         fake_client.chat.completions.create.side_effect = completions
         factory = Mock(return_value=fake_client)
-        module = types.SimpleNamespace(OpenAI=factory)
+        module = types.SimpleNamespace(
+            OpenAI=factory,
+            APITimeoutError=FakeAPITimeoutError,
+        )
         return fake_client, factory, patch.dict(sys.modules, {"openai": module})
 
     def test_requires_api_key_and_eligible_status(self):
@@ -195,6 +202,10 @@ class ClaimsReviewerTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200, response.json)
         self.assertEqual(fake_client.chat.completions.create.call_count, 2)
+        self.assertEqual(
+            fake_client.chat.completions.create.call_args_list[1].kwargs["tool_choice"],
+            "none",
+        )
         next_turn_messages = fake_client.chat.completions.create.call_args_list[1].kwargs["messages"]
         assistant_turn = next(
             message for message in next_turn_messages
@@ -227,6 +238,33 @@ class ClaimsReviewerTests(unittest.TestCase):
             openai_factory.call_args.kwargs["base_url"],
             "https://generativelanguage.googleapis.com/v1beta/openai/",
         )
+
+    def test_rate_limit_is_reported_as_retryable_without_provider_details(self):
+        self.set_snapshot()
+        provider_error = RuntimeError("sensitive provider response")
+        provider_error.status_code = 429
+        fake_client, _, openai_patch = self.fake_openai([provider_error])
+        with openai_patch:
+            response = self.client.post("/api/ops/claims/CL-TEST/review")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json["code"], "gemini_rate_limited")
+        self.assertIn("Try again shortly", response.json["error"])
+        self.assertNotIn("sensitive provider response", response.get_data(as_text=True))
+        fake_client.chat.completions.create.assert_called_once()
+
+    def test_timeout_is_reported_without_provider_details(self):
+        self.set_snapshot()
+        timeout_error = FakeAPITimeoutError("sensitive provider response")
+        fake_client, _, openai_patch = self.fake_openai([timeout_error])
+        with openai_patch:
+            response = self.client.post("/api/ops/claims/CL-TEST/review")
+
+        self.assertEqual(response.status_code, 504)
+        self.assertEqual(response.json["code"], "gemini_timeout")
+        self.assertIn("Try again shortly", response.json["error"])
+        self.assertNotIn("sensitive provider response", response.get_data(as_text=True))
+        fake_client.chat.completions.create.assert_called_once()
 
     def test_unretrieved_clause_and_unapproved_draft_are_not_accepted(self):
         self.set_snapshot()

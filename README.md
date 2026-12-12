@@ -359,7 +359,7 @@ key. Add the key there, or copy [`.env.example`](.env.example) to `.env`:
 
 ```dotenv
 GEMINI_API_KEY=your_key_here
-GEMINI_REVIEW_MODEL=gemini-4-hydrogen
+GEMINI_REVIEW_MODEL=gemini-3.8-flash
 ```
 
 Install the requirements and restart `ops_server.py`. The ops server loads
@@ -369,6 +369,11 @@ and function calling. It sends a minimal claim snapshot (not customer email, reg
 uploads, or free-text timeline notes); email addresses and Indian mobile
 numbers in the incident description are redacted. A Gemini API key is needed
 for live reviews; automated tests mock the provider and do not need a key.
+The reviewer gathers useful tool results in one batch to limit model calls. If
+the API returns `503` with `gemini_rate_limited`, retry later and check the
+Gemini API project's quota. A `504` with `gemini_timeout` means Gemini did not
+respond within the configured request timeout; retry when the service is
+responsive.
 
 ## Buildathon status
 
